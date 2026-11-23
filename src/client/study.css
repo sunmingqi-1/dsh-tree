@@ -993,7 +993,7 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   border-inline-start: 3px solid var(--st-mark);
 }
 .st-mark-picker { flex: none; }
-.st-grip .st-mark-trigger {
+.st-grip :is(.st-mark-trigger, .st-delete-trigger) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1008,7 +1008,7 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   cursor: pointer;
   font: 500 11px/1 system-ui, sans-serif;
 }
-.st-grip .st-mark-trigger:hover {
+.st-grip :is(.st-mark-trigger, .st-delete-trigger):hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--st-ink);
 }
@@ -1107,6 +1107,22 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   border: 0;
   color: var(--st-muted);
   background: transparent;
+}
+.st-delete-menu.st-mark-palette button { width: auto; padding: 0 12px; color: var(--st-ink); font: inherit; }
+.st-delete-dialog {
+  max-width: min(380px, 90vw); padding: 22px; border-radius: 16px;
+  border: 1px solid var(--st-line); background: var(--st-pane); color: var(--st-ink);
+  box-shadow: var(--dsw-elevation-panel);
+}
+.st-delete-dialog::backdrop { background: rgb(0 0 0 / 32%); }
+.st-delete-dialog p { overflow-wrap: anywhere; max-height: 40vh; overflow: auto; color: var(--st-muted); }
+.st-delete-dialog footer, .st-delete-notice { display: flex; align-items: center; gap: 8px; }
+.st-delete-dialog footer { justify-content: flex-end; }
+.st-delete-dialog button, .st-delete-notice button { border-radius: 8px; padding: 5px 10px; cursor: pointer; }
+.st-delete-dialog footer button:last-child { background: #ae3333; color: white; }
+.st-delete-notice {
+  position: absolute; top: 56px; left: 14px; z-index: 8; padding: 6px 10px; border-radius: 12px;
+  background: var(--st-pane); color: var(--st-ink); border: 1px solid var(--st-line); box-shadow: var(--dsw-elevation-soft);
 }
 .st-mark-palette button:hover, .st-mark-palette button[aria-pressed="true"] {
   background: var(--dsw-alias-interactive-bg-hover);

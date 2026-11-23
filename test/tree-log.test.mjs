@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { TreeLog } from '../src/treeLog.js'
+import { TreeLog, branchIds, VISIBILITY_RECORD } from '../src/treeLog.js'
 import { apply } from '../src/host/index.js'
 import { MATERIAL_RECORD, materialContext } from '../src/material.js'
 
@@ -44,6 +44,27 @@ test('同一日志 A→B、A→C、B→D 重建父链、压缩边界与精确引
   assert.deepEqual(log.nodes.get(d).anchor, anchor)
   assert.equal(log.nodes.get(b).endSeq, endB)
   assert.equal(log.nodes.get(b).boundarySeq, compactB)
+})
+test('回放分支删除与撤销保留独立子分支的删除状态及压缩边界', () => {
+  const { events, compactB } = scenario()
+  function record(id, deleted) {
+    events.push({ seq: events.length, type: VISIBILITY_RECORD, ignorable: true, data: { id, deleted } })
+  }
+  function replay() {
+    const log = new TreeLog('session')
+    for (const event of events) log.append(event)
+    assert.equal(log.nodes.get(b).boundarySeq, compactB)
+    const hidden = branchIds(log.nodes.values(), [...log.visibility].filter(([, mark]) => mark.deleted).map(([id]) => id))
+    return [...log.nodes.keys()].filter(id => !hidden.has(id))
+  }
+  record(d, true)
+  record(b, true)
+  assert.deepEqual(replay(), [root, c])
+  record(root, true)
+  assert.deepEqual(replay(), [])
+  record(root, false)
+  record(b, false)
+  assert.deepEqual(replay(), [root, b, c])
 })
 test('在 user/message 入盘前中断的已开轮提问，重启后仍对应原卡片', () => {
   const { events } = scenario()

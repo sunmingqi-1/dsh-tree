@@ -53,6 +53,36 @@ import { DEFAULT_CARD_SIZE, MIN_CARD_SIZE } from './cardSize'
 
 const UI = createContext<any>(null)
 const Interaction = createContext<any>(null)
+
+function DeleteMenu({ node }) {
+  const ui = useContext(UI)
+  const menu = useRef<HTMLDivElement>(null)
+  const id = React.useId()
+  if (!node.kind && !node.logged) return null
+  const counts = ui.counts.get(node.id)
+  const descendants = (counts?.card || 0) + (counts?.quote || 0)
+  const label = !node.parentId ? '删除整棵学习树' : descendants ? '删除此分支' : '删除卡片'
+  return <div className="st-mark-picker nodrag nopan" onClick={e => e.stopPropagation()}>
+    <button type="button" className="st-delete-trigger" popovertarget={id} aria-label="卡片操作" title="卡片操作"><Ellipsis size={15} /></button>
+    <div id={id} ref={menu} popover="auto" className="st-mark-palette st-delete-menu">
+      <button type="button" onClick={() => {
+        menu.current?.hidePopover()
+        ui.requestDelete({ node, count: descendants + 1, label })
+      }}>{label}</button>
+    </div>
+  </div>
+}
+
+function DeleteConfirmation({ action, onCancel, onConfirm }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = React.useId()
+  useLayoutEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog ref={dialog} className="st-delete-dialog" aria-labelledby={title} onCancel={onCancel}>
+    <strong id={title}>{action.label}？</strong>
+    <p>将删除「{action.node.title || action.node.question}」{action.count > 1 ? '及其 ' + (action.count - 1) + ' 个后代节点' : ''}。</p>
+    <footer><button autoFocus onClick={onCancel}>取消</button><button onClick={onConfirm}>确认删除</button></footer>
+  </dialog>
+}
 const states = {
   preparing: '正在创建会话',
   sending: '等待回答',
@@ -173,6 +203,7 @@ function Card({ data, resizing: nodeResizing }) {
           {n.anchor && <button type="button" title={n.anchor.text} aria-label={'定位引用原文：' + n.anchor.text}
             onClick={() => void ui.back(n)}>↖</button>}
           <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
+          <DeleteMenu node={n} />
           <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
         </>} />
       </ViewportAnswer> : <header className="st-card-head" ref={header}>
@@ -193,6 +224,7 @@ function Card({ data, resizing: nodeResizing }) {
           <div className="st-completed-status nodrag nopan" />
           {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
           <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
+          <DeleteMenu node={n} />
           <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
         </div>
       </header>}
@@ -372,6 +404,28 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
+  const [undo, setUndo] = useState(null)
+  const deletionPending = useRef(false)
+  async function changeBranch(action, remove) {
+    if (deletionPending.current) return
+    deletionPending.current = true
+    setDeleting(null)
+    try {
+      const seq = await study.setBranchDeleted(action.node, remove, action.count, action.seq)
+      setSelection(null)
+      if (remove) {
+        setUndo({ ...action, seq })
+        const target = action.node.parentId || study.nodes.find(row => !row.parentId)?.id
+        if (target) study.open(target)
+        else study.setActive(null)
+      } else {
+        setUndo(null)
+        study.open(action.node.id)
+      }
+    } catch (err) { setError(err.message) }
+    finally { deletionPending.current = false }
+  }
   const [newMaterialId, setNewMaterialId] = useState<string | null>(null)
   const [materialHistory, setMaterialHistory] = useState<{ material: Material; versionAnchor?: Anchor } | null>(null)
   const lock = useRef(false),
@@ -387,7 +441,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
       () => study.nodes.filter((n) => n.treeId === treeId),
       [treeId, study.nodes],
     ),
-    active = requested?.id || prefs.selected[treeId] || treeId
+    active = requested?.id || turns.find(row => row.id === prefs.selected[treeId])?.id || treeId
   const byId = React.useMemo(() => new Map(study.nodes.map((n) => [n.id, n])), [study.nodes]),
     path = React.useMemo(() => pathTo(study.nodes, active), [study.nodes, active]),
     pathIds = React.useMemo(() => new Set(path.map((n) => n.id)), [path])
@@ -823,6 +877,10 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         focus,
         back,
         newMaterialId,
+        requestDelete: action => {
+          if (action.count > 1 || !action.node.parentId) setDeleting(action)
+          else void changeBranch(action, true)
+        },
         clearMaterialFocus: (id: string) => setNewMaterialId(current => current === id ? null : current),
         clearSelection: () => setSelection(null),
         setMark: (node, mark) => {
@@ -935,6 +993,12 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
               {prefs.reader ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
             </button>
           </header>
+          {deleting && <DeleteConfirmation action={deleting} onCancel={() => setDeleting(null)}
+            onConfirm={() => void changeBranch(deleting, true)} />}
+          {undo && <div className="st-delete-notice" role="status">
+            已删除 {undo.count} 张卡片<button onClick={() => void changeBranch(undo, false)}>撤销</button>
+            <button aria-label="关闭提示" onClick={() => setUndo(null)}><X size={14} /></button>
+          </div>}
           {editing && (
             <form
               className="st-edit"
@@ -1056,7 +1120,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
           path={path}
           frame={nativeFrame}
           sessionKey={nativeSessionKey}
-          visible={prefs.reader}
+          visible={prefs.reader && !!treeId}
           width={prefs.width}
           readingState={{
             position: device.current.scroll[active],

@@ -1,8 +1,28 @@
 import { MATERIAL_RECORD, materialContext } from './material.js'
 
+export const VISIBILITY_RECORD = 'plugin:study-tree/visibility'
+
+// Walk by parent ID so collapsed branches and material cards count as well.
+export function branchIds(rows, roots) {
+  const children = new Map()
+  for (const row of rows) {
+    if (!children.has(row.parentId)) children.set(row.parentId, [])
+    children.get(row.parentId).push(row.id)
+  }
+  const found = new Set(), pending = [...roots]
+  while (pending.length) {
+    const id = pending.pop()
+    if (found.has(id)) continue
+    found.add(id)
+    for (const child of children.get(id) || []) pending.push(child)
+  }
+  return found
+}
+
 /** Fold the durable tree log once in global sequence order. */
 export class TreeLog {
   nodes = new Map()
+  visibility = new Map()
   materials = new Map()
   boundaries = new Map()
   nextSeq = 0
@@ -22,6 +42,11 @@ export class TreeLog {
     this.nextSeq = seq + 1
     if (type === 'session/tree' || (type === 'plugin:study-tree/tree' && event.ignorable === true)) this.marked = true
     if (!this.marked) return
+    if (type === VISIBILITY_RECORD && event.ignorable === true) {
+      if (this.nodes.has(data.id) && typeof data.deleted === 'boolean')
+        this.visibility.set(data.id, { deleted: data.deleted, seq })
+      return
+    }
     if (type === MATERIAL_RECORD && event.ignorable === true) {
       let versions = this.materials.get(data.id)
       if (!versions) this.materials.set(data.id, versions = new Map())
@@ -83,6 +108,11 @@ export class TreeLog {
       this.current = null
       return node
     }
+  }
+
+  hiddenIds() {
+    const roots = [...this.visibility].filter(([, state]) => state.deleted).map(([id]) => id)
+    return roots.length ? branchIds(this.nodes.values(), roots) : new Set()
   }
 
   material(ref) { return ref && this.materials.get(ref.id)?.get(ref.revision) }

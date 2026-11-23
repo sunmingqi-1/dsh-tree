@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { principalOf, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { TreeLog } from '../treeLog.js'
+import { TreeLog, VISIBILITY_RECORD, branchIds } from '../treeLog.js'
 import { MATERIAL_RECORD } from '../material.js'
 import { nodeMarks } from '../nodeMarks.js'
 import { prepareTreePrompt } from './routing.js'
@@ -94,8 +94,11 @@ class StudyTreeRemote extends TypertRemoteService {
     this.ctx.invocation?.signal?.throwIfAborted()
     this.checkPromptAccess(request)
     const reference = request.metadata.studyTree.material
+    const log = liveLog(found.agent.session)
+    const hidden = log.hiddenIds()
+    if (hidden.has(log.boundaries.get(request.parentSeq)?.id) || hidden.has(reference?.id))
+      throw new Error('这个分支已删除，请选择其他卡片')
     if (reference) {
-      const log = liveLog(found.agent.session)
       const material = log.material(reference)
       const boundary = log.boundaries.get(request.parentSeq)
       if (!material || !boundary || log.nearestTurn(material)?.id !== boundary.id)
@@ -106,6 +109,35 @@ class StudyTreeRemote extends TypertRemoteService {
     return { prepared: true }
   }
 
+  async setBranchDeleted(input) {
+    const request = z.object({ sessionId: z.string().min(1), id, deleted: z.boolean(),
+      count: z.number().int().positive(), expectedSeq: z.number().int().nullable() }).parse(input)
+    this.checkPromptAccess(request)
+    const found = await this.ctx.sessionController.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    this.checkPromptAccess(request)
+    const session = found.agent.session
+    const log = liveLog(session)
+    if (!session.isTree || !log.nodes.has(request.id)) throw new Error('找不到学习树节点')
+    const previous = log.visibility.get(request.id)
+    if ((previous?.deleted ?? false) === request.deleted && previous) {
+      await this.ctx.sessions.flush(session)
+      return previous
+    }
+    if ((previous?.seq ?? null) !== request.expectedSeq) throw new Error('分支已在其他窗口更新')
+    if (request.deleted) {
+      const hidden = log.hiddenIds()
+      const branch = [...branchIds(log.nodes.values(), [request.id])].filter(key => !hidden.has(key))
+      if (request.count !== branch.length) throw new Error('分支节点数已变化，请重新确认删除')
+      if (branch.some(key => log.nodes.get(key).status === 'sending'))
+        throw new Error('请先停止分支内正在生成的回复')
+    }
+    this.ctx.sessions.recordStudyTree(session, VISIBILITY_RECORD, { id: request.id, deleted: request.deleted })
+    const saved = liveLog(session).visibility.get(request.id)
+    await this.ctx.sessions.flush(session)
+    return saved
+  }
+
   async saveMaterial(input) {
     const next = materialRequest.parse(input)
     this.checkPromptAccess(next)
@@ -114,6 +146,8 @@ class StudyTreeRemote extends TypertRemoteService {
     const log = liveLog(session)
     const parent = log.nodes.get(next.parentId)
     const previous = log.nodes.get(next.id)
+    const hidden = log.hiddenIds()
+    if (hidden.has(next.id) || hidden.has(next.parentId)) throw new Error('此资料所属分支已删除')
     if (!parent || !log.nearestTurn(parent)) throw new Error('资料的父节点不可用')
     if ((previous?.revision ?? 0) !== next.revision) throw new Error('资料已在其他窗口更新，请重新打开编辑')
     if (previous && (previous.kind !== next.kind || previous.parentId !== next.parentId))
@@ -200,7 +234,9 @@ export async function apply(ctx) {
       for (const { log } of logs.values()) {
         for (const row of log.nodes.values()) {
           const local = table.get(row.id)
-          result.set(row.id, row.kind ? row : { ...row, revision: local?.revision ?? 0, title: local?.title, mark: local?.mark })
+          const saved = row.kind ? row : { ...row, revision: local?.revision ?? 0, title: local?.title, mark: local?.mark }
+          const visibility = log.visibility.get(row.id)
+          result.set(row.id, visibility ? { ...saved, visibility } : saved)
         }
       }
       return [...result.values()]
@@ -246,7 +282,7 @@ export async function apply(ctx) {
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
-    invocations: ['list', 'save', 'preparePrompt', 'saveMaterial', 'readMaterial'].map((method) => ({
+    invocations: ['list', 'save', 'preparePrompt', 'saveMaterial', 'readMaterial', 'setBranchDeleted'].map((method) => ({
       id: 'dsh-study-tree#studyTree/' + method,
       service: serviceKey,
       namespace: serviceKey,

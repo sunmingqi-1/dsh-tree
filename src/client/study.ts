@@ -1,4 +1,4 @@
-import { TreeLog, quoteText } from '../treeLog.js'
+import { TreeLog, quoteText, VISIBILITY_RECORD, branchIds } from '../treeLog.js'
 import { isQuoteBranch, nearestTurn, readTurn, type CanvasNode, type Material, type MaterialRef, type Turn, type Anchor } from './tree'
 import { NativeDrafts } from './nativeDrafts'
 import { MaterialDrafts } from './materialDrafts'
@@ -44,7 +44,36 @@ export class Study {
   navigation: { id: string | null; revision: number } | null = null
   workspaceId: string | undefined
   turnNumbers = new Map<string, number>()
+  private allNodes: CanvasNode[] = []
+  private visibility = new Map<string, { deleted: boolean; seq: number }>()
   nodes: CanvasNode[] = []
+  deletedSessions: string[] = []
+
+  private updateNodes(rows: CanvasNode[]) {
+    this.allNodes = rows
+    const roots = [...this.visibility].filter(([, mark]) => mark.deleted).map(([id]) => id)
+    const hidden = roots.length && branchIds(rows, roots)
+    this.nodes = hidden ? rows.filter(row => !hidden.has(row.id)) : rows
+    this.deletedSessions = rows.filter(row => !row.parentId && hidden && hidden.has(row.id)).map(row => row.sessionId!)
+  }
+
+  private applyVisibility(id, state) {
+    if (!state || (this.visibility.get(id)?.seq ?? -1) >= state.seq) return false
+    this.visibility.set(id, state)
+    return true
+  }
+
+  async setBranchDeleted(node, deleted: boolean, count: number, expectedSeq = this.visibility.get(node.id)?.seq ?? null) {
+    if (deleted) {
+      const affected = branchIds(this.nodes, [node.id])
+      for (const row of this.nodes) if (row.kind && affected.has(row.id)) await this.materialDrafts.flush(row)
+    }
+    const state = await this.call('setBranchDeleted', { request: { sessionId: node.sessionId, id: node.id, deleted, count, expectedSeq } })
+    this.applyVisibility(node.id, state)
+    this.updateNodes(this.allNodes)
+    this.emit()
+    return state.seq
+  }
   answers = new Map<string, string>()
   private turnAnswers = new Map<string, Map<number, string>>()
   answerFor(node: Turn) {
@@ -154,13 +183,18 @@ export class Study {
         let first = entries.length
         while (first && entries[first - 1].event.seq >= log.nextSeq) first--
         const changes = new Map()
+        let visibilityChanged = false
         for (let i = first; i < entries.length; i++) {
           if (entries[i].type === 'transient') continue
           const row = log.append(entries[i].event)
           if (row) changes.set(row.id, row)
+          if (entries[i].event.type === VISIBILITY_RECORD) {
+            const id = entries[i].event.data.id
+            if (this.applyVisibility(id, log.visibility.get(id))) visibilityChanged = true
+          }
         }
-        if (!changes.size) return
-        const merged = new Map(this.nodes.map(row => [row.id, row]))
+        if (!changes.size && !visibilityChanged) return
+        const merged = new Map(this.allNodes.map(row => [row.id, row]))
         for (const row of changes.values()) {
           const old = merged.get(row.id)
           if (row.kind) {
@@ -172,7 +206,7 @@ export class Study {
           merged.set(row.id, { ...old, ...row, revision: old?.revision || 0 })
           this.turnNumbers.set(row.id, row.turn)
         }
-        this.nodes = [...merged.values()]
+        this.updateNodes([...merged.values()])
         for (const row of changes.values()) {
           const intent = this.sent.get(row.id)
           if (!intent || row.requestId !== intent.requestId) continue
@@ -233,8 +267,9 @@ export class Study {
   }
   private async load() {
     const [rows] = await Promise.all([this.call('list'), this.ctx.sessions.refresh()])
-    const revisions = new Map(this.nodes.map((n) => [n.id, n]))
+    const revisions = new Map(this.allNodes.map((n) => [n.id, n]))
     for (const row of rows) {
+      this.applyVisibility(row.id, row.visibility)
       const previous = revisions.get(row.id)
       if (row.logged) {
         this.turnNumbers.set(row.id, row.turn)
@@ -244,17 +279,17 @@ export class Study {
         revisions.set(row.id, { ...turn, revision: annotation.revision, title: annotation.title, mark: annotation.mark })
       } else if ((previous?.revision ?? -1) < row.revision) revisions.set(row.id, row)
     }
-    this.nodes = Array.from(revisions.values())
+    this.updateNodes(Array.from(revisions.values()))
     this.issues.clear()
     this.loaded = true
     this.error = ''
     this.emit()
   }
   merge(node: CanvasNode) {
-    const prev = this.nodes.find((n) => n.id === node.id)
-    if (!prev) this.nodes = [...this.nodes, node]
+    const prev = this.allNodes.find((n) => n.id === node.id)
+    if (!prev) this.updateNodes([...this.allNodes, node])
     else if (prev.revision < node.revision)
-      this.nodes = this.nodes.map((n) => (n.id === node.id ? node : n))
+      this.updateNodes(this.allNodes.map((n) => (n.id === node.id ? node : n)))
   }
   async save(n: CanvasNode) {
     if (n.kind) return this.saveMaterial(n)
