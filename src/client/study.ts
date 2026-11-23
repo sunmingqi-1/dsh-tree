@@ -16,7 +16,13 @@ export class Study {
     return saved
   }, error => { this.error = error.message; this.emit() })
   noteFor(node): CardNote {
-    return this.notes.get(node.id) ?? { id: node.id, sessionId: node.sessionId, revision: 0, content: '' }
+    return this.notes.get(node.id) ?? { id: node.id, sessionId: node.sessionId, revision: 0, content: this.finalAnswers.get(node.id) ?? '' }
+  }
+  snapshotNote(node) {
+    const note = this.noteDrafts.read(this.noteFor(node))
+    // An untouched note shares the final answer until a quote needs a stable revision.
+    if (!note.revision) this.noteDrafts.edit(note, { content: note.content })
+    return this.noteDrafts.flush(note)
   }
   private acceptNote(note: CardNote) {
     if (note && note.revision > (this.notes.get(note.id)?.revision ?? 0)) {

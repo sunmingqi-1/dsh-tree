@@ -110,7 +110,6 @@ async function run() {
       data.note = 'PERSONAL_NOTE_NOT_IN_SUMMARY_' + suffix
       const tabs = card.getByRole('group', { name: '卡片视图' })
       await tabs.getByRole('button', { name: '笔记', exact: true }).click()
-      await card.getByRole('button', { name: '写空白笔记' }).click()
       await card.locator('.cm-content').fill(data.note)
       await card.getByRole('button', { name: '预览' }).click()
       await card.getByText(data.note, { exact: true }).waitFor()
@@ -140,7 +139,6 @@ async function run() {
       await askFrom(data.child, data.descendant)
       checkRequest(data.descendant, [checkpoint], [data.root, data.child, data.sibling])
       await selectNode(data.sibling)
-      await card.getByRole('button', { name: '卡片操作' }).click()
       await card.getByRole('button', { name: '删除卡片', exact: true }).click()
       await page.locator('.st-delete-notice').waitFor()
       await card.locator('.st-question').filter({ hasText: data.root }).waitFor()

@@ -141,7 +141,7 @@ class StudyTreeRemote extends TypertRemoteService {
 
   async saveNote(input) {
     const next = z.object({ id, sessionId: z.string().min(1), revision: z.number().int().nonnegative(),
-      content: z.string().max(64_000) }).parse(input)
+      content: z.string() }).parse(input)
     this.checkPromptAccess(next)
     const session = this.ctx.sessions.get(next.sessionId)
     if (!session?.isTree) throw new Error('学习树会话尚未就绪')

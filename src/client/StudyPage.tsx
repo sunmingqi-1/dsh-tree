@@ -13,6 +13,8 @@ import {
   GitBranch,
   BookOpen,
   SquarePen,
+  Eye,
+  Trash2,
   PanelRightOpen,
   PanelRightClose,
   Plus,
@@ -56,23 +58,14 @@ import { DEFAULT_CARD_SIZE, MIN_CARD_SIZE } from './cardSize'
 const UI = createContext<any>(null)
 const Interaction = createContext<any>(null)
 
-function DeleteMenu({ node }) {
+function DeleteCardButton({ node }) {
   const ui = useContext(UI)
-  const menu = useRef<HTMLDivElement>(null)
-  const id = React.useId()
   if (!node.kind && !node.logged) return null
   const counts = ui.counts.get(node.id)
   const descendants = (counts?.card || 0) + (counts?.quote || 0)
   const label = !node.parentId ? '删除整棵学习树' : descendants ? '删除此分支' : '删除卡片'
-  return <div className="st-mark-picker nodrag nopan" onClick={e => e.stopPropagation()}>
-    <button type="button" className="st-delete-trigger" popovertarget={id} aria-label="卡片操作" title="卡片操作"><Ellipsis size={15} /></button>
-    <div id={id} ref={menu} popover="auto" className="st-mark-palette st-delete-menu">
-      <button type="button" onClick={() => {
-        menu.current?.hidePopover()
-        ui.requestDelete({ node, count: descendants + 1, label })
-      }}>{label}</button>
-    </div>
-  </div>
+  return <button type="button" className="st-delete-trigger" aria-label={label} title={label}
+    onClick={() => ui.requestDelete({ node, count: descendants + 1, label })}><Trash2 size={14} aria-hidden />删除</button>
 }
 
 function DeleteConfirmation({ action, onCancel, onConfirm }) {
@@ -129,28 +122,19 @@ function CardStatus({ study, node }) {
   if (pending) return <span className="st-generating">{pending.kind === 'approval' ? '等待审批' : '等待回答'}</span>
   return node.status === 'sending' || node.status === 'preparing' ? <span className="st-generating">生成中</span> : null
 }
-function CardNoteView({ study, node, editing, setEditing, onError }) {
+function CardNoteView({ study, node, editing }) {
   const [, refresh] = useReducer(value => value + 1, 0)
   const source = study.answerSource(node.id)
-  useSyncExternalStore(source.subscribe, source.getSnapshot)
+  const original = useSyncExternalStore(source.subscribe, () => study.finalAnswers.get(node.id))
   const drafts = study.noteDrafts
   const note = drafts.read(study.noteFor(node))
-  const edit = content => { drafts.edit(note, { content }); refresh() }
+  if (!note.revision && original === undefined)
+    return <span role="status">{study.issues.get(node.id) || '正在读取回答…'}</span>
   if (editing) return <div data-note-source>
-    <SourceEditor node={{ ...note, kind: 'markdown' }} wrap autoFocus onChange={edit} onCommit={() => drafts.commit(note)} />
+    <SourceEditor node={{ ...note, kind: 'markdown' }} wrap autoFocus={false} maxLength={Infinity}
+      onChange={content => { drafts.edit(note, { content }); refresh() }} onCommit={() => drafts.commit(note)} />
   </div>
-  if (note.revision || note.content) return <div className="st-md" data-note-source data-answer={node.id}>
-    <MarkdownBody text={note.content} />
-  </div>
-  const original = study.finalAnswers.get(node.id)
-  return <div className="st-note-start nodrag nopan">
-    <button type="button" disabled={!original} onClick={() => {
-      if (original.length > 64000) { onError('回复超过笔记的 64000 字符上限，请复制需要的段落。'); return }
-      edit(original)
-      setEditing(true)
-    }}>从全文整理</button>
-    <button type="button" onClick={() => setEditing(true)}>写空白笔记</button>
-  </div>
+  return <div className="st-md" data-note-source data-answer={node.id}><MarkdownBody text={note.content} /></div>
 }
 
 function Card({ data, resizing: nodeResizing }) {
@@ -217,6 +201,13 @@ function Card({ data, resizing: nodeResizing }) {
         ui.pick(n)
       }}
     >
+      {active && ui.showCardTools && <div className="st-card-tools nodrag nopan" role="toolbar" aria-label="卡片操作" onClick={event => event.stopPropagation()}>
+        <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
+        <DeleteCardButton node={n} />
+        {noteMode && <button type="button" onClick={() => setEditingNote(!editingNote)}>
+          {editingNote ? <Eye size={14} aria-hidden /> : <SquarePen size={14} aria-hidden />}{editingNote ? '预览' : '编辑'}
+        </button>}
+      </div>}
       <NodeResizer
         isVisible={active}
         minWidth={MIN_CARD_SIZE.width}
@@ -230,15 +221,13 @@ function Card({ data, resizing: nodeResizing }) {
         <MaterialCard study={ui.study} material={n} autoFocus={focusMaterial} nodeActions={<>
           {n.anchor && <button type="button" title={n.anchor.text} aria-label={'定位引用原文：' + n.anchor.text}
             onClick={() => void ui.back(n)}>↖</button>}
-          <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
-          <DeleteMenu node={n} />
           <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
         </>} />
       </ViewportAnswer> : <header className="st-card-head" ref={header}>
         <div className="st-grip">
           <div className="st-head-meta">
             <div className="st-head-type">
-              <NodeMarkPicker dot mark={n.mark} onChange={value => ui.setMark(n, value)} />
+              <i aria-hidden="true" />
               <span className="st-kind">{n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}</span>
             </div>
             {(n.anchor || n.material) && (
@@ -248,25 +237,21 @@ function Card({ data, resizing: nodeResizing }) {
               </button>
             )}
             <div className="st-head-actions">
-              {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => e.stopPropagation()}>
+              {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => { e.stopPropagation(); ui.pick(n) }}>
                 <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}><BookOpen size={13} aria-hidden />原文</button>
-                <button aria-pressed={!!noteMode} onClick={() => ui.noteView(n.id, true)}><SquarePen size={13} aria-hidden />笔记</button>
+                <button aria-pressed={!!noteMode} onClick={() => { if (!noteMode) setEditingNote(true); ui.noteView(n.id, true) }}><SquarePen size={13} aria-hidden />笔记</button>
               </div>}
               {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
-              <DeleteMenu node={n} />
             </div>
           </div>
-          <h3 className="st-question nodrag nopan nowheel" title={n.question}>{n.question}</h3>
         </div>
       </header>}
       {!n.kind && (
           <div className="st-answer-region">
           <div className="st-body nowheel nodrag nopan">
+            <div className="st-question" title={n.question}>{n.question}</div>
             <ViewportAnswer defer={data.largeTree && !active && n.endSeq != null}>
-              {noteMode ? <>
-                <div className="st-note-tools"><button type="button" onClick={() => setEditingNote(!editingNote)}>{editingNote ? '预览' : '编辑'}</button></div>
-                <CardNoteView study={ui.study} node={n} editing={editingNote} setEditing={setEditingNote} onError={ui.onError} />
-              </>
+              {noteMode ? <CardNoteView study={ui.study} node={n} editing={active && editingNote} />
                 : <Answer study={ui.study} n={n} />}
             </ViewportAnswer>
           </div>
@@ -437,6 +422,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const [, redraw] = useReducer((v) => v + 1, 0),
     [prefs, setPrefs] = useState(readPrefs)
   const [selection, setSelection] = useState(null)
+  const [dismissedTools, setDismissedTools] = useState<string | null>(null)
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(null)
@@ -491,6 +477,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const field = (name, id, value) =>
     setPrefs((p) => ({ ...p, [name]: { ...p[name], [id]: value } }))
   const select = (n) => {
+    setDismissedTools(null)
     setIndividualFolds(pathTo(study.nodes, n.id), false)
     if (study.active !== n.id) {
       study.setActive(n.id)
@@ -499,6 +486,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     setPrefs((p) => ({ ...p, tree: n.treeId, selected: { ...p.selected, [n.treeId]: n.id } }))
   }
   const pick = (n) => {
+    setDismissedTools(null)
     if (n.id !== active) {
       select(n)
       setSelection(null)
@@ -784,7 +772,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     const fromNote = !!body.closest('[data-note-source]')
     let revision = node.revision
     if (node.kind || fromNote) {
-      try { revision = fromNote ? (await study.noteDrafts.flush(study.noteFor(node))).revision : (await study.materialDrafts.flush(node)).revision }
+      try { revision = fromNote ? (await study.snapshotNote(node)).revision : (await study.materialDrafts.flush(node)).revision }
       catch (error) { setError(error.message); return }
       if (s.isCollapsed || !s.rangeCount || s.getRangeAt(0) !== range || !body.isConnected) return
     }
@@ -924,8 +912,8 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         focus,
         back,
         newMaterialId,
+        showCardTools: dismissedTools !== active,
         noteView: (id, show) => field('noteViews', id, show),
-        onError: setError,
         requestDelete: action => {
           if (action.count > 1 || !action.node.parentId) setDeleting(action)
           else void changeBranch(action, true)
@@ -1120,6 +1108,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
                 dimensions: resized ? { ...current.dimensions, [resized.id]: { width: resized.width, height: resized.height } } : current.dimensions,
               }))}
               onBlank={() => {
+                setDismissedTools(active)
                 setSelection(null)
                 root.current?.querySelector('.st-actions[open]')?.removeAttribute('open')
               }}

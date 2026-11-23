@@ -3,9 +3,8 @@ import { Check, Palette, Slash } from 'lucide-react'
 import { nodeMarks } from '../nodeMarks.js'
 import type { Turn } from './tree'
 
-export function NodeMarkPicker({ mark, onChange, dot = false }: {
+export function NodeMarkPicker({ mark, onChange }: {
   mark: Turn['mark']
-  dot?: boolean
   onChange: (value: Turn['mark']) => void
 }) {
   const id = useId()
@@ -21,7 +20,7 @@ export function NodeMarkPicker({ mark, onChange, dot = false }: {
   return <div className="st-mark-picker nodrag nopan" onClick={event => event.stopPropagation()}>
     <button ref={button} type="button" popovertarget={id} className="st-mark-trigger" onClick={() => setShowChoices(true)}
       aria-label={'节点颜色 · ' + (selected?.label || '未标记')} title="标记节点颜色">
-      {selected || dot ? <i style={{ background: selected?.color ?? 'var(--st-muted)' }} /> : <Palette size={14} />}
+      {selected ? <i style={{ background: selected.color }} /> : <Palette size={14} aria-hidden />}颜色
     </button>
     <div ref={panel} id={id} popover="auto" className="st-mark-palette nowheel" role="group" aria-label="选择节点颜色"
       onToggle={event => setShowChoices(event.currentTarget.matches(':popover-open'))}>

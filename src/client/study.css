@@ -185,18 +185,7 @@
   border-bottom: 1px solid var(--st-line);
 }
 .st-card-meta { gap: 10px; font-size: 10px; }
-.st-question { padding: 15px 20px 16px; background: var(--dsw-alias-interactive-bg-hover); flex: none; }
 .st-role { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 500; color: var(--st-muted); user-select: none; }
-.st-question h3 {
-  font-size: 16px;
-  font-weight: 600;
-  line-height: 1.45;
-  margin: 7px 0 0;
-  max-height: 70px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .st-answer-region { padding: 14px 20px 16px; min-height: 0; display: flex; flex-direction: column; }
 .st-answer-heading { display: flex; flex: none; justify-content: space-between; align-items: center; margin-bottom: 9px; }
 .st-card.sized .st-answer-region { flex: 1; overflow: hidden; }
@@ -952,23 +941,22 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 .st-head-meta, .st-head-actions { display: flex; align-items: center; gap: 7px; }
 .st-head-actions { flex: none; margin-inline-start: auto; }
 .st-head-type { display: inline-flex; flex: none; align-items: center; gap: 2px; }
-.st .st-head-meta .st-mark-trigger { padding: 0; min-width: 18px; }
-.st-head-meta .st-mark-trigger i { width: 7px; height: 7px; }
-.st-card-head .st-question {
-  flex: 0 1 auto;
-  max-width: 100%;
-  min-width: 0;
-  padding: 0;
-  margin: 0;
-  background: transparent;
-  font-size: 17px;
-  font-weight: 600;
+.st-head-type i { width: 7px; height: 7px; margin-inline: 4px; border-radius: 50%; background: var(--st-mark, var(--st-muted)); }
+.st-card .st-question {
+  width: fit-content;
+  max-width: 76%;
+  margin: 8px 0 16px auto;
+  padding: 10px 16px;
+  border-radius: var(--dsw-radius-xl, 16px);
+  background: var(--dsw-specific-bubble, var(--st-soft));
   color: var(--st-ink);
-  line-height: 23px;
-  max-height: 46px;
-  overflow: auto;
+  font: inherit;
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(22px + var(--dsh-content-font-delta, 0px));
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  user-select: text;
+  cursor: text;
 }
 .st-drag-hint { flex: none; color: var(--st-muted); opacity: 0.45; }
 .st-card[data-mark] {
@@ -980,30 +968,40 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 .st-note-tabs { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: color-mix(in srgb, var(--st-muted) 10%, var(--st-bg)); border-radius: 8px; }
 .st .st-note-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 6px; font-size: 11px; line-height: 16px; color: var(--st-muted); }
 .st .st-note-tabs button[aria-pressed="true"] { background: var(--st-bg); color: var(--st-ink); box-shadow: var(--dsw-elevation-soft); }
-.st-note-tools { display: flex; justify-content: flex-end; }
-.st .st-note-tools button { padding: 2px 8px; border-radius: 6px; font-size: 12px; background: var(--st-soft); color: var(--st-ink); }
-.st-note-start { display: flex; gap: 8px; padding-block: 8px; }
-.st-note-start button { background: var(--st-soft); padding: 6px 10px; border-radius: 8px; }
+.st-card-tools {
+  position: absolute;
+  z-index: 8;
+  bottom: calc(100% + 8px);
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid var(--st-line);
+  border-radius: 12px;
+  background: var(--dsw-alias-bg-base);
+  box-shadow: var(--dsw-elevation-panel);
+  white-space: nowrap;
+}
 .st-card [data-note-source] { --st-source-top: 0px; --st-source-bottom: 0px; }
 .st-card [data-note-source] > .st-source-editor { position: relative; inset: auto; mask-image: none; min-height: 140px; overflow: visible; }
 .st-card [data-note-source] .cm-line { padding-inline: 0; }
 .st-mark-picker { flex: none; }
-.st-grip :is(.st-mark-trigger, .st-delete-trigger) {
+.st .st-card-tools > button, .st .st-card-tools .st-mark-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 25px;
-  height: 25px;
-  padding: 0 4px;
-  gap: 2px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
-  color: var(--st-muted);
+  color: var(--st-ink);
+  font-size: 12px;
   cursor: pointer;
-  font: 500 11px/1 system-ui, sans-serif;
 }
-.st-grip :is(.st-mark-trigger, .st-delete-trigger):hover {
+.st .st-card-tools > button:hover, .st .st-card-tools .st-mark-trigger:hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--st-ink);
 }
@@ -1103,7 +1101,6 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   color: var(--st-muted);
   background: transparent;
 }
-.st-delete-menu.st-mark-palette button { width: auto; padding: 0 12px; color: var(--st-ink); font: inherit; }
 .st-delete-dialog {
   max-width: min(380px, 90vw); padding: 22px; border-radius: 16px;
   border: 1px solid var(--st-line); background: var(--st-pane); color: var(--st-ink);
