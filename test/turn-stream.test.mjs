@@ -62,7 +62,7 @@ test('多个 Step 保留前文，当前 Step 的最终文本替换其 partial �
   r.message(2, [text('据此得出结论。')])
   r.add('turn/end', { turn: 1, reason: { kind: 'completed' } })
   assert.deepEqual(readTurn(r.entries, 'request'), {
-    answer: '已检查文件。\n\n据此得出结论。', endSeq: 7, reason: { kind: 'completed' },
+    answer: '已检查文件。\n\n据此得出结论。', finalAnswer: '据此得出结论。', endSeq: 7, reason: { kind: 'completed' },
   })
 })
 
@@ -117,7 +117,7 @@ test('停止后保留中断正文并返回真实结束原因和序号', () => {
   r.message(1, [text('尚未完成')], true)
   r.add('turn/end', { turn: 1, reason: { kind: 'aborted' } })
   assert.deepEqual(readTurn(r.entries, 'request'), {
-    answer: '尚未完成', endSeq: 4, reason: { kind: 'aborted' },
+    answer: '尚未完成', finalAnswer: '尚未完成', endSeq: 4, reason: { kind: 'aborted' },
   })
 })
 
@@ -130,8 +130,8 @@ test('旧轮缺少 turn/end 时仍在下一轮截止，即使后续源重复 rpc
   r.add('assistant/message', { turn: 2, step: 1, stream: [],
     message: { id: 'later', role: 'assistant', content: [text('后续轮')],
       source: { kind: 'model', provider: 'test', model: 'test' } } }, 'append')
-  assert.deepEqual(readTurn(r.entries, 'request'), { answer: '本轮', endSeq: null, reason: null })
-  assert.deepEqual(readTurn(r.entries, 'missing'), { answer: '', endSeq: null, reason: null })
+  assert.deepEqual(readTurn(r.entries, 'request'), { answer: '本轮', finalAnswer: '本轮', endSeq: null, reason: null })
+  assert.deepEqual(readTurn(r.entries, 'missing'), { answer: '', finalAnswer: '', endSeq: null, reason: null })
 })
 
 test('非追加的 assistant surface 替换不成为本轮新的可见消息', () => {

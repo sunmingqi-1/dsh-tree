@@ -4,6 +4,7 @@ export interface Anchor {
   prefix: string
   suffix: string
   revision?: number
+  noteRevision?: number
 }
 export function isUserPrompt(event) {
   const source = event.data?.source
@@ -163,9 +164,8 @@ export function readTurn(entries, requestId: string | undefined, startSeq?: numb
       state.blocks.delete(index)
     }
   }
-  const answer = [...steps.values()]
+  const answers = [...steps.values()]
     .map(state => [...state.blocks].sort(([a], [b]) => a - b).map(([, text]) => text).join(''))
     .filter(Boolean)
-    .join('\n\n')
-  return { answer, endSeq, reason }
+  return { answer: answers.join('\n\n'), finalAnswer: answers.at(-1) ?? '', endSeq, reason }
 }

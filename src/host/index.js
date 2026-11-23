@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { principalOf, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
-import { TreeLog, VISIBILITY_RECORD, branchIds } from '../treeLog.js'
+import { TreeLog, VISIBILITY_RECORD, NOTE_RECORD, branchIds } from '../treeLog.js'
 import { MATERIAL_RECORD } from '../material.js'
 import { nodeMarks } from '../nodeMarks.js'
 import { prepareTreePrompt } from './routing.js'
@@ -13,6 +13,7 @@ const anchor = z.object({
   prefix: z.string(),
   suffix: z.string(),
   revision: z.number().int().positive().optional(),
+  noteRevision: z.number().int().positive().optional(),
 })
 const node = z.object({
   id,
@@ -138,6 +139,31 @@ class StudyTreeRemote extends TypertRemoteService {
     return saved
   }
 
+  async saveNote(input) {
+    const next = z.object({ id, sessionId: z.string().min(1), revision: z.number().int().nonnegative(),
+      content: z.string().max(64_000) }).parse(input)
+    this.checkPromptAccess(next)
+    const session = this.ctx.sessions.get(next.sessionId)
+    if (!session?.isTree) throw new Error('学习树会话尚未就绪')
+    const log = liveLog(session), turn = log.nodes.get(next.id)
+    if (!turn || turn.kind || turn.endSeq == null || log.hiddenIds().has(next.id)) throw new Error('这张回答卡片暂时无法编辑笔记')
+    if ((log.notes.get(next.id)?.size ?? 0) !== next.revision) throw new Error('笔记已在另一窗口更新，请先复制本地修改再重新打开')
+    const saved = { ...next, revision: next.revision + 1 }
+    this.ctx.sessions.recordStudyTree(session, NOTE_RECORD, saved)
+    await this.ctx.sessions.flush(session)
+    return saved
+  }
+
+  readNote(input) {
+    const request = materialRef.extend({ sessionId: z.string().min(1) }).parse(input)
+    if (principalOf(this.ctx.invocation) && !this.ctx.remoteAccess.allows({ kind: 'session', id: request.sessionId }))
+      throw new RemoteError('remote-access/denied', '无权读取此笔记')
+    const session = this.ctx.sessions.get(request.sessionId)
+    const note = session?.isTree && liveLog(session).notes.get(request.id)?.get(request.revision)
+    if (!note) throw new Error('找不到引用时的笔记版本')
+    return note
+  }
+
   async saveMaterial(input) {
     const next = materialRequest.parse(input)
     this.checkPromptAccess(next)
@@ -157,7 +183,7 @@ class StudyTreeRemote extends TypertRemoteService {
       treeId: log.rootId,
       created: previous?.created ?? Date.now(),
       anchor: previous ? previous.anchor : next.anchor,
-      branchKind: 'card',
+      branchKind: (previous ? previous.anchor : next.anchor) ? 'quote' : 'card',
       revision: next.revision + 1,
     }
     this.ctx.sessions.recordStudyTree(session, MATERIAL_RECORD, saved)
@@ -236,7 +262,8 @@ export async function apply(ctx) {
           const local = table.get(row.id)
           const saved = row.kind ? row : { ...row, revision: local?.revision ?? 0, title: local?.title, mark: local?.mark }
           const visibility = log.visibility.get(row.id)
-          result.set(row.id, visibility ? { ...saved, visibility } : saved)
+          const notes = log.notes.get(row.id)
+          result.set(row.id, { ...saved, ...(visibility && { visibility }), ...(notes && { note: notes.get(notes.size) }) })
         }
       }
       return [...result.values()]
@@ -282,7 +309,7 @@ export async function apply(ctx) {
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
-    invocations: ['list', 'save', 'preparePrompt', 'saveMaterial', 'readMaterial', 'setBranchDeleted'].map((method) => ({
+    invocations: ['list', 'save', 'preparePrompt', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
       id: 'dsh-study-tree#studyTree/' + method,
       service: serviceKey,
       namespace: serviceKey,

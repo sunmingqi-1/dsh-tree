@@ -75,7 +75,8 @@ export function MaterialCard({ material, study, nodeActions, autoFocus }: {
   </>
 }
 
-export function MaterialHistory({ material, versionAnchor, onClose }: {
+export function MaterialHistory({ material, versionAnchor, onClose, note = false }: {
+  note?: boolean
   material: Material
   versionAnchor?: Anchor | null
   onClose: () => void
@@ -95,7 +96,7 @@ export function MaterialHistory({ material, versionAnchor, onClose }: {
     <div className="st-material-history">
       <header>
         <MaterialIcon kind={material.kind} size={18} />
-        <h2 id={titleId}>提问时的资料 · 第 {material.revision} 版</h2>
+        <h2 id={titleId}>{note ? '引用时的笔记' : '提问时的资料'} · 第 {material.revision} 版</h2>
         <button type="button" aria-label="关闭资料" onClick={onClose}><X size={17} /></button>
       </header>
       <strong>{material.question}</strong>

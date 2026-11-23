@@ -1,5 +1,6 @@
 import { MATERIAL_RECORD, materialContext } from './material.js'
 
+export const NOTE_RECORD = 'plugin:study-tree/note'
 export const VISIBILITY_RECORD = 'plugin:study-tree/visibility'
 
 // Walk by parent ID so collapsed branches and material cards count as well.
@@ -24,6 +25,7 @@ export class TreeLog {
   nodes = new Map()
   visibility = new Map()
   materials = new Map()
+  notes = new Map()
   boundaries = new Map()
   nextSeq = 0
   marked = false
@@ -42,6 +44,14 @@ export class TreeLog {
     this.nextSeq = seq + 1
     if (type === 'session/tree' || (type === 'plugin:study-tree/tree' && event.ignorable === true)) this.marked = true
     if (!this.marked) return
+    if (type === NOTE_RECORD && event.ignorable === true) {
+      const node = this.nodes.get(data.id)
+      if (!node || node.kind) return
+      let versions = this.notes.get(data.id)
+      if (!versions) this.notes.set(data.id, versions = new Map())
+      versions.set(data.revision, data)
+      return
+    }
     if (type === VISIBILITY_RECORD && event.ignorable === true) {
       if (this.nodes.has(data.id) && typeof data.deleted === 'boolean')
         this.visibility.set(data.id, { deleted: data.deleted, seq })
@@ -51,8 +61,11 @@ export class TreeLog {
       let versions = this.materials.get(data.id)
       if (!versions) this.materials.set(data.id, versions = new Map())
       versions.set(data.revision, data)
-      this.nodes.set(data.id, data)
-      return data
+      // Early material records labeled all edges as card follow-ups, even
+      // when the card carried a selection anchor. Keep historical versions intact.
+      const material = data.anchor && data.branchKind !== 'quote' ? { ...data, branchKind: 'quote' } : data
+      this.nodes.set(data.id, material)
+      return material
     } else if (type === 'agent/inbox/spliced' && data.target === 'next-turn') {
       this.queued.splice(data.start, data.removedCount || 0, ...data.inserted)
     } else if (type === 'turn/start') {

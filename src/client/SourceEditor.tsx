@@ -29,14 +29,14 @@ const colors = HighlightStyle.define([
   { tag: [tags.heading, tags.strong], fontWeight: 'bold' },
   { tag: tags.emphasis, fontStyle: 'italic' },
 ])
-function syntax(node: Material) {
+function syntax(node: Pick<Material, 'kind' | 'language'>) {
   if (node.kind === 'markdown') return markdown()
   const mode = modes[node.language || '']
   return mode ? StreamLanguage.define(mode) : []
 }
 
 export function SourceEditor({ node, wrap, onChange, onCommit, autoFocus }: {
-  node: Material; wrap: boolean; autoFocus: boolean
+  node: Pick<Material, 'id' | 'content' | 'kind' | 'language'>; wrap: boolean; autoFocus: boolean
   onChange: (text: string) => void; onCommit: () => void
 }) {
   const host = useRef<HTMLDivElement>(null), editor = useRef<EditorView>(null)

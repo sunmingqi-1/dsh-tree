@@ -107,6 +107,14 @@ async function run() {
       await send(cardInput, data.child)
       await card.locator('.st-question').filter({ hasText: data.child }).waitFor()
       await cardInput.waitFor()
+      data.note = 'PERSONAL_NOTE_NOT_IN_SUMMARY_' + suffix
+      const tabs = card.getByRole('group', { name: '卡片视图' })
+      await tabs.getByRole('button', { name: '笔记', exact: true }).click()
+      await card.getByRole('button', { name: '写空白笔记' }).click()
+      await card.locator('.cm-content').fill(data.note)
+      await tabs.getByRole('button', { name: '预览' }).click()
+      await card.getByText(data.note, { exact: true }).waitFor()
+      await tabs.getByRole('button', { name: '原文' }).click()
       // Tree inputs protect against running session-wide commands. Exercise the same
       // public commands/execute endpoint an authenticated native client would use.
       const reply = await page.evaluate(async sessionId => {
@@ -124,6 +132,7 @@ async function run() {
       assertCompacted(data.treeId)
       const summaryRequest = requests().findLast(line => line.includes('acting as a compaction engine'))
       assert.ok(summaryRequest?.includes(data.root) && summaryRequest.includes(data.child))
+      assert.ok(!summaryRequest.includes(data.note))
       data.sibling = '压缩前根节点分支 ' + suffix
       data.descendant = '继承压缩摘要 ' + suffix
       await askFrom(data.root, data.sibling)
@@ -141,6 +150,10 @@ async function run() {
       const data = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
       await selectNode(data.child)
       assert.equal(await session.getAttribute('data-conversation-session'), data.treeId)
+      const tabs = card.getByRole('group', { name: '卡片视图' })
+      await tabs.getByRole('button', { name: '笔记', exact: true }).click()
+      await card.getByText(data.note, { exact: true }).waitFor()
+      await tabs.getByRole('button', { name: '原文' }).click()
       const text = await reader.innerText()
       assert.ok(text.includes(data.root) && text.includes(data.child))
       assert.ok(!text.includes(data.ordinary))

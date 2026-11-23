@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { TreeLog, branchIds, VISIBILITY_RECORD } from '../src/treeLog.js'
+import { TreeLog, branchIds, VISIBILITY_RECORD, NOTE_RECORD } from '../src/treeLog.js'
 import { apply } from '../src/host/index.js'
 import { MATERIAL_RECORD, materialContext } from '../src/material.js'
 
@@ -122,6 +122,32 @@ test('宿主后台轮的独立压缩不能改写可见父卡片的边界', () =>
 })
 import { pathTo, readTurn } from '../src/client/tree.ts'
 
+test('卡内笔记重放保留历史版本，独立于问答节点和压缩边界', () => {
+  const { events, compactB } = scenario()
+  const log = new TreeLog('session')
+  for (const event of events) log.append(event)
+  const before = [...log.nodes.values()]
+  for (const revision of [1, 2])
+    log.append({ type: NOTE_RECORD, ignorable: true, seq: log.nextSeq,
+      data: { id: b, sessionId: 'session', revision, content: '笔记 ' + revision } })
+  assert.deepEqual([...log.nodes.values()], before)
+  assert.equal(log.nodes.get(b).boundarySeq, compactB)
+  assert.equal(log.notes.get(b).get(1).content, '笔记 1')
+  assert.equal(log.notes.get(b).get(2).content, '笔记 2')
+})
+test('旧版划词资料从右侧连线，工具栏资料保留下方连线', () => {
+  const { events } = scenario()
+  const log = new TreeLog('session')
+  for (const event of events) log.append(event)
+  for (const kind of ['markdown', 'code']) {
+    for (const source of [anchor, null]) {
+      const material = { kind, anchor: source, id: crypto.randomUUID(), parentId: root, revision: 1, branchKind: 'card' }
+      log.append({ type: MATERIAL_RECORD, data: material, seq: log.nextSeq, ignorable: true })
+      assert.equal(log.nodes.get(material.id).branchKind, source ? 'quote' : 'card')
+      assert.equal(log.material(material).branchKind, 'card')
+    }
+  }
+})
 test('资料卡的版本重放独立于回合边界，问答通过资料连线仍继承正确的历史', () => {
   const { events, endB } = scenario()
   const note = crypto.randomUUID(), question = crypto.randomUUID()

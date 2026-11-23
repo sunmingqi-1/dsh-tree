@@ -32,6 +32,7 @@ import { markdownCardTitle, materialLabel, materialMarkdown } from '../material.
 import { MarkdownBody, MaterialCard, MaterialHistory } from './MaterialCard'
 import { nodeMarks } from '../nodeMarks.js'
 import { NodeMarkPicker } from './NodeMarkPicker'
+import { SourceEditor } from './SourceEditor'
 import { directionOf, indexBranches, setBranchFolds, setIndividualFolds, useBranchFolds, visibleBranches } from './branchFolds'
 import { BranchOutlet } from './BranchOutlet'
 import { BranchInlet } from './BranchInlet'
@@ -127,11 +128,37 @@ function CardStatus({ study, node }) {
   if (pending) return <span className="st-generating">{pending.kind === 'approval' ? '等待审批' : '等待回答'}</span>
   return node.status === 'sending' || node.status === 'preparing' ? <span className="st-generating">生成中</span> : null
 }
+function CardNoteView({ study, node, editing, setEditing, onError }) {
+  const [, refresh] = useReducer(value => value + 1, 0)
+  const source = study.answerSource(node.id)
+  useSyncExternalStore(source.subscribe, source.getSnapshot)
+  const drafts = study.noteDrafts
+  const note = drafts.read(study.noteFor(node))
+  const edit = content => { drafts.edit(note, { content }); refresh() }
+  if (editing) return <div data-note-source>
+    <SourceEditor node={{ ...note, kind: 'markdown' }} wrap autoFocus onChange={edit} onCommit={() => drafts.commit(note)} />
+  </div>
+  if (note.revision || note.content) return <div className="st-md" data-note-source data-answer={node.id}>
+    <MarkdownBody text={note.content} />
+  </div>
+  const original = study.finalAnswers.get(node.id)
+  return <div className="st-note-start nodrag nopan">
+    <button type="button" disabled={!original} onClick={() => {
+      if (original.length > 64000) { onError('回复超过笔记的 64000 字符上限，请复制需要的段落。'); return }
+      edit(original)
+      setEditing(true)
+    }}>从全文整理</button>
+    <button type="button" onClick={() => setEditing(true)}>写空白笔记</button>
+  </div>
+}
+
 function Card({ data, resizing: nodeResizing }) {
   const ui = useContext(UI),
     n: CanvasNode = data.turn
   const interaction = useContext(Interaction)
   const active = n.id === ui.active
+  const noteMode = !n.kind && n.logged && n.endSeq != null && ui.prefs.noteViews?.[n.id]
+  const [editingNote, setEditingNote] = useState(false)
   const mark = n.mark && nodeMarks[n.mark]
   const customSize = ui.prefs.dimensions[n.id]
   const card = useRef<HTMLElement>(null)
@@ -221,6 +248,12 @@ function Card({ data, resizing: nodeResizing }) {
               </button>
             )}
           </div>
+          {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => e.stopPropagation()}>
+            <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}>原文</button>
+            <button aria-pressed={!!noteMode} onClick={() => ui.noteView(n.id, true)}>笔记</button>
+            {noteMode && (editingNote || ui.study.noteFor(n).revision > 0) &&
+              <button onClick={() => setEditingNote(!editingNote)}>{editingNote ? '预览' : '编辑'}</button>}
+          </div>}
           <div className="st-completed-status nodrag nopan" />
           {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
           <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
@@ -232,7 +265,8 @@ function Card({ data, resizing: nodeResizing }) {
           <div className="st-answer-region">
           <div className="st-body nowheel nodrag nopan">
             <ViewportAnswer defer={data.largeTree && !active && n.endSeq != null}>
-              <Answer study={ui.study} n={n} />
+              {noteMode ? <CardNoteView study={ui.study} node={n} editing={editingNote} setEditing={setEditingNote} onError={ui.onError} />
+                : <Answer study={ui.study} n={n} />}
             </ViewportAnswer>
           </div>
           {!n.kind && n.versionOf && ui.byId.has(n.versionOf) && (
@@ -270,6 +304,7 @@ const emptyPrefs = () => ({
   expanded: {},
   positions: {},
   dimensions: {},
+  noteViews: {},
   layoutVersions: {},
   edgeStyle: 'curve',
   views: {},
@@ -427,7 +462,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     finally { deletionPending.current = false }
   }
   const [newMaterialId, setNewMaterialId] = useState<string | null>(null)
-  const [materialHistory, setMaterialHistory] = useState<{ material: Material; versionAnchor?: Anchor } | null>(null)
+  const [materialHistory, setMaterialHistory] = useState<{ material: Material; versionAnchor?: Anchor; note?: boolean } | null>(null)
   const lock = useRef(false),
     flow = useRef(null),
     root = useRef(null)
@@ -683,6 +718,16 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
       return
     }
     if (!n.anchor) return
+    if (!parent.kind && n.anchor.noteRevision) {
+      try {
+        const note = await study.call('readNote', { request: { sessionId: parent.sessionId, id: parent.id, revision: n.anchor.noteRevision } })
+        if (study.active === parent.id) setMaterialHistory({
+          material: { ...parent, ...note, kind: 'markdown' }, versionAnchor: n.anchor, note: true,
+        })
+      } catch (err) { setError(err.message) }
+      return
+    }
+    if (!parent.kind) field('noteViews', parent.id, false)
     study.turns.reveal.get(parent.id)?.()
     field('expanded', parent.id, true)
     requestAnimationFrame(() => {
@@ -735,15 +780,16 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     const codeSelection = node.kind === 'code' || code && body.contains(code) && code.contains(range.endContainer)
     const language = node.kind === 'code' ? node.language : code?.closest('.md-code-block')
       ?.querySelector('[data-code-block-banner] [data-text-interaction-exclude]')?.textContent?.trim()
+    const fromNote = !!body.closest('[data-note-source]')
     let revision = node.revision
-    if (node.kind) {
-      try { revision = (await study.materialDrafts.flush(node)).revision }
+    if (node.kind || fromNote) {
+      try { revision = fromNote ? (await study.noteDrafts.flush(study.noteFor(node))).revision : (await study.materialDrafts.flush(node)).revision }
       catch (error) { setError(error.message); return }
       if (s.isCollapsed || !s.rangeCount || s.getRangeAt(0) !== range || !body.isConnected) return
     }
     setSelection({
       id: body.dataset.answer,
-      anchor: node.kind ? { ...anchor, revision } : anchor,
+      anchor: fromNote ? { ...anchor, noteRevision: revision } : node.kind ? { ...anchor, revision } : anchor,
       materialKind: codeSelection ? 'code' : 'markdown',
       language: language && /^[\w+#.\-]{1,32}$/.test(language) ? language : undefined,
       range: range.cloneRange(),
@@ -877,6 +923,8 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         focus,
         back,
         newMaterialId,
+        noteView: (id, show) => field('noteViews', id, show),
+        onError: setError,
         requestDelete: action => {
           if (action.count > 1 || !action.node.parentId) setDeleting(action)
           else void changeBranch(action, true)

@@ -1,11 +1,30 @@
-import { TreeLog, quoteText, VISIBILITY_RECORD, branchIds } from '../treeLog.js'
+import { TreeLog, quoteText, VISIBILITY_RECORD, NOTE_RECORD, branchIds } from '../treeLog.js'
 import { isQuoteBranch, nearestTurn, readTurn, type CanvasNode, type Material, type MaterialRef, type Turn, type Anchor } from './tree'
 import { NativeDrafts } from './nativeDrafts'
 import { MaterialDrafts } from './materialDrafts'
 import { markdownCardTitle } from '../material.js'
 import { NativeTurns, NativeInteractions } from './nativeState'
 import { bindBranchInput, sendBranchPrompt } from './branchPrompt'
+export interface CardNote { id: string; sessionId: string; revision: number; content: string }
 export class Study {
+  notes = new Map<string, CardNote>()
+  finalAnswers = new Map<string, string>()
+  noteDrafts = new MaterialDrafts<CardNote>(async note => {
+    const saved = await this.call('saveNote', { request: note })
+    this.acceptNote(saved)
+    this.emit()
+    return saved
+  }, error => { this.error = error.message; this.emit() })
+  noteFor(node): CardNote {
+    return this.notes.get(node.id) ?? { id: node.id, sessionId: node.sessionId, revision: 0, content: '' }
+  }
+  private acceptNote(note: CardNote) {
+    if (note && note.revision > (this.notes.get(note.id)?.revision ?? 0)) {
+      this.notes.set(note.id, note)
+      return true
+    }
+    return false
+  }
   materialDrafts = new MaterialDrafts(node => this.saveMaterial(node.kind === 'markdown'
     ? { ...node, question: markdownCardTitle(node.content) } : node), error => {
     this.error = error.message
@@ -66,7 +85,11 @@ export class Study {
   async setBranchDeleted(node, deleted: boolean, count: number, expectedSeq = this.visibility.get(node.id)?.seq ?? null) {
     if (deleted) {
       const affected = branchIds(this.nodes, [node.id])
-      for (const row of this.nodes) if (row.kind && affected.has(row.id)) await this.materialDrafts.flush(row)
+      for (const row of this.nodes) {
+        if (!affected.has(row.id)) continue
+        if (row.kind) await this.materialDrafts.flush(row)
+        else await this.noteDrafts.flush(this.noteFor(row))
+      }
     }
     const state = await this.call('setBranchDeleted', { request: { sessionId: node.sessionId, id: node.id, deleted, count, expectedSeq } })
     this.applyVisibility(node.id, state)
@@ -183,17 +206,21 @@ export class Study {
         let first = entries.length
         while (first && entries[first - 1].event.seq >= log.nextSeq) first--
         const changes = new Map()
-        let visibilityChanged = false
+        let visibilityChanged = false, notesChanged = false
         for (let i = first; i < entries.length; i++) {
           if (entries[i].type === 'transient') continue
           const row = log.append(entries[i].event)
           if (row) changes.set(row.id, row)
+          if (entries[i].event.type === NOTE_RECORD) {
+            const { id, revision } = entries[i].event.data
+            if (this.acceptNote(log.notes.get(id)?.get(revision))) notesChanged = true
+          }
           if (entries[i].event.type === VISIBILITY_RECORD) {
             const id = entries[i].event.data.id
             if (this.applyVisibility(id, log.visibility.get(id))) visibilityChanged = true
           }
         }
-        if (!changes.size && !visibilityChanged) return
+        if (!changes.size && !visibilityChanged) { if (notesChanged) this.emit(); return }
         const merged = new Map(this.allNodes.map(row => [row.id, row]))
         for (const row of changes.values()) {
           const old = merged.get(row.id)
@@ -270,6 +297,7 @@ export class Study {
     const revisions = new Map(this.allNodes.map((n) => [n.id, n]))
     for (const row of rows) {
       this.applyVisibility(row.id, row.visibility)
+      this.acceptNote(row.note)
       const previous = revisions.get(row.id)
       if (row.logged) {
         this.turnNumbers.set(row.id, row.turn)
@@ -422,13 +450,14 @@ export class Study {
           }
           const current = this.nodes.find(node => node.id === n.id) || n
           const primary = readTurn(entries, n.requestId, n.startSeq)
+          let finalAnswer = primary.finalAnswer
           let result = primary
           if (current.continuations?.length) {
             const parts = new Map([[current.turn, primary.answer]])
             for (const part of current.continuations) {
               const tail = readTurn(entries, undefined, part.startSeq)
               parts.set(part.turn, tail.answer)
-              if (part.turn === current.activeTurns?.at(-1)) result = tail
+              if (part.turn === current.activeTurns?.at(-1)) { result = tail; finalAnswer = tail.finalAnswer || finalAnswer }
             }
             this.turnAnswers.set(n.id, parts)
             result = { ...result, answer: this.answerFor(current) || '' }
@@ -439,6 +468,7 @@ export class Study {
           }
           if (this.answers.get(n.id) === result.answer && result.endSeq === null) return
           this.answers.set(n.id, result.answer)
+          this.finalAnswers.set(n.id, finalAnswer)
           this.issues.delete(n.id)
           if (result.endSeq !== null) {
             finishing = true

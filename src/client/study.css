@@ -992,6 +992,14 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   border-color: color-mix(in srgb, var(--st-mark) 60%, var(--st-line));
   border-inline-start: 3px solid var(--st-mark);
 }
+.st-note-tabs { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: var(--st-bg); border-radius: 8px; }
+.st .st-note-tabs button { box-sizing: border-box; height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; line-height: 16px; color: var(--st-muted); }
+.st .st-note-tabs button[aria-pressed="true"] { background: var(--st-soft); color: var(--st-ink); }
+.st-note-start { display: flex; gap: 8px; padding-block: 8px; }
+.st-note-start button { background: var(--st-soft); padding: 6px 10px; border-radius: 8px; }
+.st-card [data-note-source] { --st-source-top: 0px; --st-source-bottom: 0px; }
+.st-card [data-note-source] > .st-source-editor { position: relative; inset: auto; mask-image: none; min-height: 140px; overflow: visible; }
+.st-card [data-note-source] .cm-line { padding-inline: 0; }
 .st-mark-picker { flex: none; }
 .st-grip :is(.st-mark-trigger, .st-delete-trigger) {
   display: inline-flex;
