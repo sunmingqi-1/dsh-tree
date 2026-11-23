@@ -55,7 +55,8 @@ const fs = require('node:fs'),
     )
     await card.locator('[data-composer-input][contenteditable="true"]').waitFor({ timeout: 20000 })
     assert.equal(await card.locator('.st-generating').count(), 0)
-    const control = card.locator('.st-card-head button[data-turn-process]')
+    const control = flow.locator('button[data-turn-process]')
+    assert.equal(await card.locator('.st-card-head [data-turn-process]').count(), 0)
     assert.equal(await control.isEnabled(), true)
     assert.equal(await control.getAttribute('aria-expanded'), 'false')
     assert.ok((await tool.boundingBox()).height < 1)
@@ -65,6 +66,7 @@ const fs = require('node:fs'),
     await control.click()
     assert.equal(await control.getAttribute('aria-expanded'), 'true')
     assert.ok((await tool.boundingBox()).height > 1)
+    assert.ok((await control.boundingBox()).y < (await tool.boundingBox()).y)
     assert.equal((await flow.innerText()).split('第一段已经到达').length - 1, 1)
     console.log(
       'native duration control folds process only, answer/card geometry retained; toggle works',

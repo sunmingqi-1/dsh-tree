@@ -227,7 +227,7 @@ async function waitForLog(sessionId, questions) {
         composer: card.querySelector('[data-composer-card]').offsetHeight,
       }
     })
-    await activeCard.locator('.st-card-head [data-turn-process]').waitFor()
+    await activeCard.locator('.st-body [data-turn-process]').waitFor()
     await page.waitForFunction(() => {
       const card = document.querySelector('.st-card.active')
       return card.querySelector('[data-composer-card]')?.offsetHeight <= 42

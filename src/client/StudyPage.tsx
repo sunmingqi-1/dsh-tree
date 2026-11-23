@@ -251,10 +251,9 @@ function Card({ data, resizing: nodeResizing }) {
           {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => e.stopPropagation()}>
             <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}>原文</button>
             <button aria-pressed={!!noteMode} onClick={() => ui.noteView(n.id, true)}>笔记</button>
-            {noteMode && (editingNote || ui.study.noteFor(n).revision > 0) &&
+            {noteMode &&
               <button onClick={() => setEditingNote(!editingNote)}>{editingNote ? '预览' : '编辑'}</button>}
           </div>}
-          <div className="st-completed-status nodrag nopan" />
           {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
           <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
           <DeleteMenu node={n} />
