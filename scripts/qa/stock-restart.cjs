@@ -112,7 +112,7 @@ async function run() {
       await tabs.getByRole('button', { name: '笔记', exact: true }).click()
       await card.getByRole('button', { name: '写空白笔记' }).click()
       await card.locator('.cm-content').fill(data.note)
-      await tabs.getByRole('button', { name: '预览' }).click()
+      await card.getByRole('button', { name: '预览' }).click()
       await card.getByText(data.note, { exact: true }).waitFor()
       await tabs.getByRole('button', { name: '原文' }).click()
       // Tree inputs protect against running session-wide commands. Exercise the same

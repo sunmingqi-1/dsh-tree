@@ -11,7 +11,8 @@ import React, {
 } from 'react'
 import {
   GitBranch,
-  CornerDownRight,
+  BookOpen,
+  SquarePen,
   PanelRightOpen,
   PanelRightClose,
   Plus,
@@ -198,7 +199,7 @@ function Card({ data, resizing: nodeResizing }) {
     const unwatch = interaction.headerRaster.observe(header.current)
     const observer = new ResizeObserver(([entry]) => {
       const height = entry.borderBoxSize[0].blockSize
-      card.current?.style.setProperty('--st-head-space', height + 16 + 'px')
+      card.current?.style.setProperty('--st-head-space', height + 'px')
     })
     observer.observe(header.current)
     return () => { observer.disconnect(); unwatch() }
@@ -235,36 +236,37 @@ function Card({ data, resizing: nodeResizing }) {
         </>} />
       </ViewportAnswer> : <header className="st-card-head" ref={header}>
         <div className="st-grip">
-          <span className="st-kind">
-            {n.parentId ? <CornerDownRight size={13} /> : <GitBranch size={13} />}
-            {n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}
-          </span>
-          <div className="st-head-topic">
-            <h3 className="st-question nodrag nopan nowheel" title={n.question}>{n.question}</h3>
+          <div className="st-head-meta">
+            <div className="st-head-type">
+              <NodeMarkPicker dot mark={n.mark} onChange={value => ui.setMark(n, value)} />
+              <span className="st-kind">{n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}</span>
+            </div>
             {(n.anchor || n.material) && (
-              <button className="st-quote nodrag" title={n.anchor?.text} aria-label={n.anchor ? '定位引用原文：' + n.anchor.text : '查看提问时的资料'}
+              <button className="st-quote nodrag nopan" title={n.anchor?.text} aria-label={n.anchor ? '定位引用原文：' + n.anchor.text : '查看提问时的资料'}
                 onClick={event => { event.stopPropagation(); ui.back(n) }}>
                 ↖ {n.anchor?.text || '参考资料'}
               </button>
             )}
+            <div className="st-head-actions">
+              {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => e.stopPropagation()}>
+                <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}><BookOpen size={13} aria-hidden />原文</button>
+                <button aria-pressed={!!noteMode} onClick={() => ui.noteView(n.id, true)}><SquarePen size={13} aria-hidden />笔记</button>
+              </div>}
+              {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
+              <DeleteMenu node={n} />
+            </div>
           </div>
-          {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => e.stopPropagation()}>
-            <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}>原文</button>
-            <button aria-pressed={!!noteMode} onClick={() => ui.noteView(n.id, true)}>笔记</button>
-            {noteMode &&
-              <button onClick={() => setEditingNote(!editingNote)}>{editingNote ? '预览' : '编辑'}</button>}
-          </div>}
-          {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
-          <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
-          <DeleteMenu node={n} />
-          <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
+          <h3 className="st-question nodrag nopan nowheel" title={n.question}>{n.question}</h3>
         </div>
       </header>}
       {!n.kind && (
           <div className="st-answer-region">
           <div className="st-body nowheel nodrag nopan">
             <ViewportAnswer defer={data.largeTree && !active && n.endSeq != null}>
-              {noteMode ? <CardNoteView study={ui.study} node={n} editing={editingNote} setEditing={setEditingNote} onError={ui.onError} />
+              {noteMode ? <>
+                <div className="st-note-tools"><button type="button" onClick={() => setEditingNote(!editingNote)}>{editingNote ? '预览' : '编辑'}</button></div>
+                <CardNoteView study={ui.study} node={n} editing={editingNote} setEditing={setEditingNote} onError={ui.onError} />
+              </>
                 : <Answer study={ui.study} n={n} />}
             </ViewportAnswer>
           </div>

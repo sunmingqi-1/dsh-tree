@@ -61,6 +61,7 @@ async function waitForLog(sessionId, questions) {
     await page.getByRole('button', { name: '以学习画布开始' }).click()
     const run = Date.now()
     const messages = ['根节点', '同会话续问', '右侧续问', '历史节点另问'].map(name => `${name} ${run}`)
+    messages[0] += ' 如何结合 Cordis 源码学习 DSH 的插件协作，追踪服务注册、依赖注入和一次请求经过各插件的具体顺序？'
     const editor = scope => page.locator(`${scope} [data-composer-input][contenteditable=true]`)
     const conversation = '[data-slot="main.conversation"]'
     const currentSession = () => page.locator(`${conversation} [data-conversation-session]`).first().getAttribute('data-conversation-session')
@@ -72,6 +73,15 @@ async function waitForLog(sessionId, questions) {
     const rootInput = page.locator('[data-composer-input][contenteditable=true]').first()
     await send(rootInput, messages[0])
     await editor(card).waitFor()
+    const header = page.locator(card + ' .st-card-head')
+    const titleBounds = await activeTitle.boundingBox()
+    const tabsBounds = await header.getByRole('group', { name: '卡片视图' }).boundingBox()
+    const headerBounds = await header.boundingBox()
+    assert.ok(tabsBounds.y + tabsBounds.height <= titleBounds.y + 1)
+    assert.ok(tabsBounds.x > headerBounds.x + headerBounds.width / 2)
+    assert.ok(titleBounds.width >= headerBounds.width - 2)
+    if (process.env.DSH_QA_OUTPUT)
+      await page.locator(card).screenshot({ path: path.join(process.env.DSH_QA_OUTPUT, 'answer-card-tabs.png') })
     const rootSession = await currentSession()
     assert.ok(rootSession)
     const rootLog = sessionDirectory ? await waitForLog(rootSession, messages.slice(0, 1)) : null
@@ -223,7 +233,7 @@ async function waitForLog(sessionId, questions) {
       return {
         width: card.offsetWidth, height: card.offsetHeight,
         readable: body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
-        inlineQuote: Math.abs(center('.st-question') - center('.st-quote')) < 4,
+        compactQuote: Math.abs(center('.st-note-tabs') - center('.st-quote')) < 4 && center('.st-question') > center('.st-quote'),
         composer: card.querySelector('[data-composer-card]').offsetHeight,
       }
     })
@@ -235,7 +245,7 @@ async function waitForLog(sessionId, questions) {
     })
     const reading = await layout()
     assert.deepEqual([reading.width, reading.height], [768, 512])
-    assert.ok(reading.inlineQuote && reading.readable >= 380, JSON.stringify(reading))
+    assert.ok(reading.compactQuote && reading.readable >= 380, JSON.stringify(reading))
     if (process.env.DSH_QA_OUTPUT) {
       await page.emulateMedia({ colorScheme: 'dark' })
       await page.waitForSelector('body[data-ds-dark-theme]')
