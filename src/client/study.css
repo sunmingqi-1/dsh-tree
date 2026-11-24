@@ -963,16 +963,14 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   --st-quote-fill: color-mix(in srgb, var(--st-ink) 6%, var(--st-bg));
   --st-code-fill: color-mix(in srgb, var(--st-ink) 8%, var(--st-bg));
   --st-chip-fill: color-mix(in srgb, var(--st-ink) 13%, var(--st-bg));
-  --st-input-fill: color-mix(in srgb, var(--st-path) 12%, var(--st-bg));
 }
 .st-card[data-mark] {
   --st-bg: color-mix(in srgb, var(--st-mark) 16%, var(--dsw-alias-bg-base));
   --st-soft: color-mix(in srgb, var(--st-mark) 22%, var(--dsw-specific-input-major));
-  --st-input-fill: color-mix(in srgb, var(--st-mark) 24%, var(--st-bg));
 }
-.st-card .st-native-composer [data-composer-card] {
-  background-color: var(--st-input-fill);
-  --dsw-elevation-stroke-color: color-mix(in srgb, var(--st-mark, var(--st-path)) 38%, var(--st-line));
+.st-card[data-mark] .st-native-composer [data-composer-card] {
+  background-color: color-mix(in srgb, var(--st-mark) 24%, var(--st-bg));
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--st-mark) 38%, var(--st-line));
 }
 .st-card[data-mark] .st-body {
   --dsw-alias-markdown-code-block: var(--st-code-fill);

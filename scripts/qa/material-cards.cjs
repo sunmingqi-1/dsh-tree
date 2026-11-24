@@ -342,8 +342,9 @@ async function main() {
     assert.ok(unmarked.every(color => color !== undefined))
     const composer = card.locator('[data-composer-card]')
     const composerRGB = async () => (await composer.evaluate(surfaceColor)).split(',').map(Number)
-    const [baseRed, , baseBlue] = await composerRGB()
-    assert.ok(baseBlue - baseRed > 10, '无色卡片的追问框应带有主题蓝色')
+    assert.deepEqual(await composerRGB(), [255, 255, 255], '白卡的追问框应使用原生白底')
+    await editor.click()
+    assert.deepEqual(await composerRGB(), [255, 255, 255], '展开追问框也应保留白底')
     async function mark(label, key) {
       await card.getByRole('button', { name: /^节点颜色/ }).click()
       await card.getByRole('button', { name: label, exact: true }).click()
@@ -370,6 +371,7 @@ async function main() {
       await page.emulateMedia({ colorScheme: scheme })
       await page.waitForFunction(dark => document.body.hasAttribute('data-ds-dark-theme') === dark, scheme === 'dark')
       const background = await card.evaluate(surfaceColor)
+      if (scheme === 'light') assert.equal(await composer.evaluate(surfaceColor), background)
       for (const color of await noteColors()) assert.notEqual(color, background)
     }
     await card.getByRole('button', { name: '编辑', exact: true }).click()
