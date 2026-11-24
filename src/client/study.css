@@ -964,6 +964,7 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   --st-soft: color-mix(in srgb, var(--st-mark) 22%, var(--dsw-specific-input-major));
 }
 .st-card[data-mark] .st-native-composer [data-composer-card] { background-color: var(--st-soft); }
+.st-card[data-mark] .st-question { background: color-mix(in srgb, var(--st-mark) 32%, var(--dsw-alias-bg-base)); }
 .st-card[data-mark]:not(.active) { border-color: color-mix(in srgb, var(--st-mark) 52%, var(--st-line)); }
 .st-note-tabs { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: color-mix(in srgb, var(--st-muted) 10%, var(--st-bg)); border-radius: 8px; }
 .st .st-note-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 6px; font-size: 11px; line-height: 16px; color: var(--st-muted); }
@@ -972,7 +973,8 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   position: absolute;
   z-index: 8;
   bottom: calc(100% + 8px);
-  left: 12px;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 2px;
@@ -983,6 +985,7 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   box-shadow: var(--dsw-elevation-panel);
   white-space: nowrap;
 }
+.st-card:has(> .st-inlet[data-inlet='card']) > .st-card-tools { bottom: calc(100% + 33px); }
 .st-card [data-note-source] { --st-source-top: 0px; --st-source-bottom: 0px; }
 .st-card [data-note-source] > .st-source-editor { position: relative; inset: auto; mask-image: none; min-height: 140px; overflow: visible; }
 .st-card [data-note-source] .cm-line { padding-inline: 0; }

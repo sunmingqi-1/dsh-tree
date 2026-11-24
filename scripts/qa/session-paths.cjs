@@ -84,7 +84,9 @@ async function waitForLog(sessionId, questions) {
     assert.equal(await page.locator(card + ' .st-body > .st-question').textContent(), messages[0])
     const tools = page.getByRole('toolbar', { name: '卡片操作' })
     const toolBox = await tools.boundingBox()
-    assert.ok(toolBox.y + toolBox.height <= (await page.locator(card).boundingBox()).y + 1)
+    const cardBox = await page.locator(card).boundingBox()
+    assert.ok(toolBox.y + toolBox.height <= cardBox.y + 1)
+    assert.ok(Math.abs(toolBox.x + toolBox.width / 2 - cardBox.x - cardBox.width / 2) < 1)
     if (process.env.DSH_QA_OUTPUT)
       await page.locator(card).screenshot({ path: path.join(process.env.DSH_QA_OUTPUT, 'answer-card-tabs.png') })
     const rootSession = await currentSession()
@@ -151,7 +153,7 @@ async function waitForLog(sessionId, questions) {
 
     const activeCard = page.locator(card)
     const fold = (name, count) => activeCard.getByRole('button', { name: name + '（' + count + ' 个节点）', exact: true })
-    const surfaces = () => activeCard.evaluate(card => [card, card.querySelector('.st-card-head'), card.querySelector('[data-composer-card]')]
+    const surfaces = () => activeCard.evaluate(card => [card, card.querySelector('.st-card-head'), card.querySelector('[data-composer-card]'), card.querySelector('.st-question')]
       .map(el => getComputedStyle(el).backgroundColor))
     async function checkCount(count) {
       await page.waitForFunction(n => document.querySelectorAll('.st-card').length === n
@@ -187,7 +189,10 @@ async function waitForLog(sessionId, questions) {
     await palette.getByRole('button', { name: '珊瑚红' }).click()
     await page.waitForSelector('.st-card.active[data-mark="coral"]')
     const markedColors = await surfaces()
-    markedColors.forEach((color, i) => assert.notEqual(color, originalColors[i], '标记色应覆盖卡片、标题和输入框'))
+    markedColors.forEach((color, i) => assert.notEqual(color, originalColors[i], '标记色应覆盖卡片、标题、输入框和问题气泡'))
+    const childTools = await tools.boundingBox()
+    const inletBox = await activeCard.locator('.st-inlet[data-inlet="card"]').boundingBox()
+    assert.ok(childTools.y + childTools.height <= inletBox.y)
     await fold('折叠卡片追问', 1).click()
     await checkCount(3)
     await pick(messages[0])
