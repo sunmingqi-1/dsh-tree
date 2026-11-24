@@ -340,6 +340,10 @@ async function main() {
       .map(selector => card.locator('[data-note-source]').locator(selector).evaluate(surfaceColor)))
     const unmarked = await noteColors()
     assert.ok(unmarked.every(color => color !== undefined))
+    const composer = card.locator('[data-composer-card]')
+    const composerRGB = async () => (await composer.evaluate(surfaceColor)).split(',').map(Number)
+    const [baseRed, , baseBlue] = await composerRGB()
+    assert.ok(baseBlue - baseRed > 10, '无色卡片的追问框应带有主题蓝色')
     async function mark(label, key) {
       await card.getByRole('button', { name: /^节点颜色/ }).click()
       await card.getByRole('button', { name: label, exact: true }).click()
@@ -347,6 +351,10 @@ async function main() {
     }
     await mark('翡翠绿', 'jade')
     const jade = await noteColors()
+    const jadeInput = await composerRGB()
+    assert.ok(jadeInput[1] - jadeInput[0] > 20, '绿色卡片的追问框应有清晰的绿色调')
+    await editor.click()
+    assert.deepEqual(await composerRGB(), jadeInput)
     await mark('紫藤', 'violet')
     const violet = await noteColors()
     for (const [index, color] of jade.entries()) {
