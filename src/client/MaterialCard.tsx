@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Eye, Code2, Copy, FileText, WrapText, X } from 'lucide-react'
-import { FenceCodeBlock, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { FenceCodeBlock, MarkdownText, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import math from 'remark-math'
@@ -15,6 +15,10 @@ const labels = {
   copyLabel: '复制代码',
   copiedLabel: '已复制',
   toolbarLabels: { codeLabel: '代码', wrapLabel: '自动换行', unwrapLabel: '关闭自动换行' },
+}
+const markdownLabels = { code: labels, footnotes: '脚注' }
+export function NotePreview({ text }: { text: string }) {
+  return <MarkdownText text={text} labels={markdownLabels} omitHtml />
 }
 const remarkPlugins = [gfm, math]
 const rehypePlugins: React.ComponentProps<typeof Markdown>['rehypePlugins'] = [[katex, { output: 'mathml' }]]

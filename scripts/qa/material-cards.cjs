@@ -296,6 +296,23 @@ async function main() {
     assert.equal(await card.locator('.st-body > .st-question').textContent(), root)
     assert.equal(await card.locator('.st-note-start,.st-note-tools').count(), 0)
     assert.ok((await contentInput.innerText()).includes('第三段是最终结果'))
+    await typeSource(Array.from({ length: 140 }, (_, i) => '笔记第 ' + (i + 1) + ' 行').join('\n'))
+    await contentInput.press('Control+Home')
+    const body = card.locator('.st-body')
+    const point = await body.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    })
+    assert.ok(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.cm-content') != null, point))
+    const zoom = await page.locator('.st-zoom-value').textContent()
+    await page.mouse.move(point.x, point.y)
+    const beforeWheel = await body.evaluate(el => el.scrollTop)
+    await page.mouse.wheel(0, 480)
+    await page.waitForFunction(top => document.querySelector('.st-card.active .st-body').scrollTop > top + 100, beforeWheel, { timeout: 3000 })
+    const afterWheel = await body.evaluate(el => el.scrollTop)
+    await page.mouse.wheel(0, -480)
+    await page.waitForFunction(top => document.querySelector('.st-card.active .st-body').scrollTop < top - 100, afterWheel, { timeout: 3000 })
+    assert.equal(await page.locator('.st-zoom-value').textContent(), zoom)
     await typeSource('')
     await tabs.getByRole('button', { name: '原文' }).click()
     await tabs.getByRole('button', { name: '笔记', exact: true }).click()
@@ -304,14 +321,56 @@ async function main() {
     await card.getByRole('button', { name: '编辑', exact: true }).click({ timeout: 3000 })
     await contentInput.waitFor()
     const personal = 'PRIVATE_NOTE_' + Date.now(), quoted = 'QUOTE_FROM_NOTE'
-    await typeSource('# 我的笔记\n\n' + personal + '\n\n' + quoted)
+    await typeSource('# 我的笔记\n\n' + personal + '\n\n' + quoted + '\n\n> 引用 `片段`\n\n```ts\nconst value = 1\n```')
     await card.getByRole('button', { name: '预览' }).click()
     await card.getByRole('heading', { name: '我的笔记' }).waitFor()
+    // Some DSH themes paint the wrapper behind a transparent code block.
+    function surfaceColor(el) {
+      for (let layer = el; layer; layer = layer.parentElement) {
+        const fill = getComputedStyle(layer).backgroundColor
+        if (fill !== 'rgba(0, 0, 0, 0)') {
+          const context = document.createElement('canvas').getContext('2d')
+          context.fillStyle = fill
+          context.fillRect(0, 0, 1, 1)
+          return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).join(',')
+        }
+      }
+    }
+    const noteColors = () => Promise.all(['blockquote', 'blockquote code', '[data-code-block-content] pre']
+      .map(selector => card.locator('[data-note-source]').locator(selector).evaluate(surfaceColor)))
+    const unmarked = await noteColors()
+    assert.ok(unmarked.every(color => color !== undefined))
+    async function mark(label, key) {
+      await card.getByRole('button', { name: /^节点颜色/ }).click()
+      await card.getByRole('button', { name: label, exact: true }).click()
+      await page.locator('.st-card.active[data-mark="' + key + '"]').waitFor()
+    }
+    await mark('翡翠绿', 'jade')
+    const jade = await noteColors()
+    await mark('紫藤', 'violet')
+    const violet = await noteColors()
+    for (const [index, color] of jade.entries()) {
+      assert.notEqual(color, unmarked[index])
+      assert.notEqual(color, violet[index])
+    }
+    assert.ok(await card.evaluate(el => getComputedStyle(el).backgroundColor !== getComputedStyle(el.querySelector('[data-composer-card]')).backgroundColor))
+    await card.getByRole('button', { name: /^节点颜色/ }).click()
+    await card.getByRole('button', { name: '清除颜色' }).click()
+    await page.locator('.st-card.active:not([data-mark])').waitFor()
+    assert.deepEqual(await noteColors(), unmarked)
+    for (const scheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForFunction(dark => document.body.hasAttribute('data-ds-dark-theme') === dark, scheme === 'dark')
+      const background = await card.evaluate(surfaceColor)
+      for (const color of await noteColors()) assert.notEqual(color, background)
+    }
     await card.getByRole('button', { name: '编辑', exact: true }).click()
     assert.ok((await contentInput.innerText()).includes(personal))
     await card.getByRole('button', { name: '预览' }).click()
     await tabs.getByRole('button', { name: '原文' }).click()
     await answer.waitFor()
+    const nativeCode = card.locator('.st-turn-flow [data-code-block-content] pre').first()
+    assert.equal(await nativeCode.evaluate(surfaceColor), unmarked[2])
     const plain = '笔记视图普通追问 ' + Date.now() + ' QA_LAYOUT_SCALE'
     await editor.fill(plain)
     await editor.press('Enter')

@@ -32,7 +32,7 @@ import {
 } from '@xyflow/react'
 import { isQuoteBranch, nearestTurn, pathTo, type Anchor, type CanvasNode, type Material, type Turn } from './tree'
 import { markdownCardTitle, materialLabel, materialMarkdown } from '../material.js'
-import { MarkdownBody, MaterialCard, MaterialHistory } from './MaterialCard'
+import { MarkdownBody, MaterialCard, MaterialHistory, NotePreview } from './MaterialCard'
 import { nodeMarks } from '../nodeMarks.js'
 import { NodeMarkPicker } from './NodeMarkPicker'
 import { SourceEditor } from './SourceEditor'
@@ -134,7 +134,7 @@ function CardNoteView({ study, node, editing }) {
     <SourceEditor node={{ ...note, kind: 'markdown' }} wrap autoFocus={false} maxLength={Infinity}
       onChange={content => { drafts.edit(note, { content }); refresh() }} onCommit={() => drafts.commit(note)} />
   </div>
-  return <div className="st-md" data-note-source data-answer={node.id}><MarkdownBody text={note.content} /></div>
+  return <div className="st-note-preview st-native-controls" data-note-source data-answer={node.id}><NotePreview text={note.content} /></div>
 }
 
 function Card({ data, resizing: nodeResizing }) {

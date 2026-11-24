@@ -959,11 +959,36 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   cursor: text;
 }
 .st-drag-hint { flex: none; color: var(--st-muted); opacity: 0.45; }
+.st-card {
+  --st-quote-fill: color-mix(in srgb, var(--st-ink) 6%, var(--st-bg));
+  --st-code-fill: color-mix(in srgb, var(--st-ink) 8%, var(--st-bg));
+  --st-chip-fill: color-mix(in srgb, var(--st-ink) 13%, var(--st-bg));
+  --st-input-fill: color-mix(in srgb, var(--st-ink) 4%, var(--dsw-specific-input-major));
+}
 .st-card[data-mark] {
   --st-bg: color-mix(in srgb, var(--st-mark) 16%, var(--dsw-alias-bg-base));
   --st-soft: color-mix(in srgb, var(--st-mark) 22%, var(--dsw-specific-input-major));
+  --st-input-fill: color-mix(in srgb, var(--st-mark) 4%, var(--dsw-specific-input-major));
 }
-.st-card[data-mark] .st-native-composer [data-composer-card] { background-color: var(--st-soft); }
+.st-card .st-native-composer [data-composer-card] {
+  background-color: var(--st-input-fill);
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--st-mark, var(--st-muted)) 44%, var(--st-line));
+}
+.st-card[data-mark] .st-body {
+  --dsw-alias-markdown-code-block: var(--st-code-fill);
+  --dsw-alias-markdown-code-block-banner: var(--st-chip-fill);
+  --dsw-alias-markdown-inline-code: var(--st-chip-fill);
+}
+.st-card .st-md pre { background-color: var(--dsw-alias-markdown-code-block); }
+.st-card .st-md :not(pre) > code { background-color: var(--dsw-alias-markdown-inline-code); }
+.st-note-preview { display: block; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.st-card :is(.st-native-turn, .st-note-preview, .st-md) blockquote {
+  background-color: var(--st-quote-fill);
+  border-left-color: var(--st-mark, var(--st-muted));
+  border-radius: 0 6px 6px 0;
+  padding-block: 4px;
+  padding-right: 10px;
+}
 .st-card[data-mark] .st-question { background: color-mix(in srgb, var(--st-mark) 32%, var(--dsw-alias-bg-base)); }
 .st-card[data-mark]:not(.active) { border-color: color-mix(in srgb, var(--st-mark) 52%, var(--st-line)); }
 .st-note-tabs { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: color-mix(in srgb, var(--st-muted) 10%, var(--st-bg)); border-radius: 8px; }
@@ -988,6 +1013,9 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 .st-card:has(> .st-inlet[data-inlet='card']) > .st-card-tools { bottom: calc(100% + 33px); }
 .st-card [data-note-source] { --st-source-top: 0px; --st-source-bottom: 0px; }
 .st-card [data-note-source] > .st-source-editor { position: relative; inset: auto; mask-image: none; min-height: 140px; overflow: visible; }
+/* Inline notes scroll with the question in .st-body. Standalone editors own their scrollport. */
+.st-card [data-note-source] .cm-editor { height: auto; }
+.st-card [data-note-source] .cm-scroller { overflow: visible; overscroll-behavior: auto; }
 .st-card [data-note-source] .cm-line { padding-inline: 0; }
 .st-mark-picker { flex: none; }
 .st .st-card-tools > button, .st .st-card-tools .st-mark-trigger {
@@ -1140,7 +1168,7 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   margin: 0;
   padding: 1px 7px;
   border-radius: 6px;
-  background: var(--st-soft);
+  background: var(--st-chip-fill);
   color: var(--st-muted);
   font-size: 12px;
   line-height: 18px;
