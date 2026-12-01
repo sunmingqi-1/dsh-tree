@@ -1373,6 +1373,15 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 .st-material-history header { display: flex; align-items: center; gap: 10px; }
 .st-material-dialog header > button { margin-left: auto; display: grid; place-items: center; }
 .st-material-dialog h2 { font-size: 16px; margin: 0; font-weight: 650; }
+.st-export-dialog { width: min(350px, calc(100vw - 32px)); }
+.st-export-options { display: flex; flex-direction: column; gap: 3px; }
+.st .st-export-options button {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; background: var(--st-soft); border-radius: 9px;
+}
+.st .st-export-options button:hover:enabled { background: var(--st-pane); }
+.st-export-dialog p { margin: 0; color: var(--st-muted); font-size: 13px; overflow-wrap: anywhere; }
+.st-export-dialog [role="alert"] { color: var(--st-ink); }
 .st-material-preview {
   width: 100%;
   padding: 8px 10px;

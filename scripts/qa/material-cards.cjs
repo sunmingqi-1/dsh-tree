@@ -43,6 +43,17 @@ async function main() {
     await page.getByRole('button', { name: text, exact: true }).and(page.locator('.st-tree-title')).click()
     await active(text)
   }
+  async function exportMarkdown(scope, mode) {
+    await page.getByLabel('学习树操作', { exact: true }).click()
+    await page.getByRole('button', { name: scope, exact: true }).click()
+    const options = page.getByRole('dialog', { name: scope, exact: true })
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      options.getByRole('button', { name: mode, exact: true }).click(),
+    ])
+    assert.ok(download.suggestedFilename().endsWith('.md'))
+    return fs.readFileSync(await download.path(), 'utf8')
+  }
   async function create(kind, name, content, language) {
     const add = page.getByRole('toolbar', { name: '画布工具' }).getByRole('button', { name: '添加卡片' })
     assert.equal(await page.locator('.st-bar').getByRole('button', { name: '添加卡片' }).count(), 0)
@@ -411,6 +422,43 @@ async function main() {
     const ordinaryRequest = sent.find(line => line.includes(plain)), quoteRequest = sent.find(line => line.includes(noteQuestion))
     assert.ok(ordinaryRequest && !ordinaryRequest.includes(personal) && !ordinaryRequest.includes(quoted))
     assert.ok(quoteRequest?.includes(quoted) && !quoteRequest.includes(personal))
+    await dialog.getByRole('button', { name: '关闭资料' }).click()
+    await pick(root)
+    await card.getByRole('button', { name: '编辑', exact: true }).click()
+    const latestNote = '导出前刚刚修改的笔记_' + Date.now()
+    await typeSource(latestNote)
+    const justEdited = await exportMarkdown('导出当前路径', '我的笔记')
+    assert.ok(justEdited.includes(latestNote) && !justEdited.includes('更新后的私人笔记'))
+
+    // Reopen a branch from the workspace, then export without waiting for card bodies to mount.
+    await page.reload()
+    const leaf = branch + ' QA_LAYOUT_SCALE'
+    await pick(leaf)
+    const finalText = '第三段是最终结果。本轮结束后才显示继续提问输入框。'
+    for (const scope of ['导出整棵树', '导出当前路径']) {
+      for (const mode of ['原文和笔记', '我的笔记', '原文']) {
+        const markdown = await exportMarkdown(scope, mode)
+        const sections = new Map(markdown.split(/^## /m).slice(1).map(section => {
+          const newline = section.indexOf('\n')
+          return [section.slice(0, newline), section.slice(newline + 1)]
+        }))
+        const rootText = sections.get(root)
+        assert.ok(rootText, scope + '应含根节点')
+        assert.equal(rootText.includes(latestNote), mode !== '原文')
+        assert.equal(rootText.includes(finalText), mode !== '我的笔记')
+        assert.equal(sections.get(leaf)?.split(finalText).length, 2, '没有笔记的问答应只导出一次原文')
+        assert.equal(sections.get('复习笔记')?.split(newText).length, 2, '资料卡应只保留一份当前内容')
+        if (scope === '导出当前路径') {
+          assert.deepEqual([...sections.keys()], [root, '复习笔记', leaf])
+        } else {
+          assert.ok(sections.get(sibling + ' QA_LAYOUT_SCALE')?.includes(finalText))
+          assert.ok(sections.get(noteQuestion)?.includes(finalText))
+          assert.ok(sections.has('代码片段'))
+          assert.ok(!sections.has('第三段是'), '已删除卡片不应出现在整树导出中')
+        }
+      }
+    }
+    console.log('Markdown 实际下载通过：当前路径和整树的三种内容、笔记回退、刚编辑的笔记以及重开后立即导出。')
     assert.deepEqual(sessionFiles(), originalFiles)
     assert.deepEqual(errors, [])
     console.log('常驻编辑器、预览、悬浮追问、手动尺寸、划词分支和历史恢复均通过。')

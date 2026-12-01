@@ -5,6 +5,8 @@ import { MaterialDrafts } from './materialDrafts'
 import { markdownCardTitle } from '../material.js'
 import { NativeTurns, NativeInteractions } from './nativeState'
 import { bindBranchInput, sendBranchPrompt } from './branchPrompt'
+import { exportNodes, loadExportAnswers, type ExportCard } from './exportContent'
+import type { ExportMode, ExportScope } from './exportMarkdown'
 export interface CardNote { id: string; sessionId: string; revision: number; content: string }
 export class Study {
   notes = new Map<string, CardNote>()
@@ -341,6 +343,23 @@ export class Study {
   }
   readMaterial(sessionId: string, ref: MaterialRef): Promise<Material> {
     return this.call('readMaterial', { request: { sessionId, ...ref } })
+  }
+  async readExport(scope: ExportScope, activeId: string, mode: ExportMode): Promise<ExportCard[]> {
+    await this.refresh()
+    const cards: ExportCard[] = exportNodes(this.nodes, activeId, scope).map(node => {
+      if (node.kind) {
+        const draft = this.materialDrafts.read(node)
+        return { node: draft.kind === 'markdown' && draft.content !== node.content
+          ? { ...draft, question: markdownCardTitle(draft.content) } : draft, original: '' }
+      }
+      // noteFor seeds the editor with the original answer. Only an actual
+      // saved note or an unsaved edit belongs in the export as a note.
+      const base = this.notes.get(node.id) ?? { id: node.id, sessionId: node.sessionId ?? '', revision: 0, content: '' }
+      const note = mode === 'original' ? '' : this.noteDrafts.read(base).content
+      return { node, original: '', note: note.trim() ? note : undefined }
+    })
+    await loadExportAnswers(this.ctx.sessions, cards, mode === 'notes')
+    return cards
   }
   async submit(
     source: CanvasNode | null,

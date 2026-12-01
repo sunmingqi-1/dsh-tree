@@ -31,7 +31,9 @@ import {
   type Viewport,
 } from '@xyflow/react'
 import { isQuoteBranch, nearestTurn, pathTo, type Anchor, type CanvasNode, type Material, type Turn } from './tree'
-import { markdownCardTitle, materialLabel, materialMarkdown } from '../material.js'
+import { markdownCardTitle, materialLabel } from '../material.js'
+import { ExportDialog } from './ExportDialog'
+import { exportMarkdown, type ExportScope } from './exportMarkdown'
 import { MarkdownBody, MaterialCard, MaterialHistory, NotePreview } from './MaterialCard'
 import { nodeMarks } from '../nodeMarks.js'
 import { NodeMarkPicker } from './NodeMarkPicker'
@@ -426,6 +428,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [exportTarget, setExportTarget] = useState<{ id: string; scope: ExportScope } | null>(null)
   const [deleting, setDeleting] = useState(null)
   const [undo, setUndo] = useState(null)
   const deletionPending = useRef(false)
@@ -863,38 +866,6 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         })),
     [visibleTurns, pathIds, prefs.edgeStyle],
   )
-  function download(all) {
-    const sorted = []
-    function visit(n) {
-      sorted.push(n)
-      for (const c of turns.filter((c) => c.parentId === n.id)) visit(c)
-    }
-    if (all) visit(byId.get(treeId))
-    const list = all ? sorted : path
-    const md = list
-      .map(
-        (n) =>
-          '## ' +
-          n.question +
-          '\n\n' +
-          (all
-            ? '路径：' +
-              pathTo(turns, n.id)
-                .map((p) => p.question)
-                .join(' → ') +
-              '\n\n'
-            : '') +
-          (n.anchor ? '> ' + n.anchor.text.replaceAll('\n', '\n> ') + '\n\n' : '') +
-           (n.kind ? materialMarkdown(n) : study.answerFor(n) || n.error || states[n.status]),
-      )
-      .join('\n\n---\n\n')
-    const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = '学习树-' + (all ? '整树' : '当前路径') + '.md'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
   return (
     <UI.Provider
       value={{
@@ -971,16 +942,10 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
                   <Ellipsis size={18} />
                 </summary>
                 <section onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
-                  <button
-                    disabled={path.some((n) => !n.kind && !study.answers.has(n.id))}
-                    onClick={() => download(false)}
-                  >
+                  <button onClick={() => setExportTarget({ id: active || treeId, scope: 'path' })}>
                     导出当前路径
                   </button>
-                  <button
-                    disabled={turns.some((n) => !n.kind && !study.answers.has(n.id))}
-                    onClick={() => download(true)}
-                  >
+                  <button onClick={() => setExportTarget({ id: treeId, scope: 'tree' })}>
                     导出整棵树
                   </button>
                   <button
@@ -1030,6 +995,9 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
               {prefs.reader ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
             </button>
           </header>
+          {exportTarget && <ExportDialog scope={exportTarget.scope}
+            generate={mode => exportMarkdown(study, exportTarget.id, exportTarget.scope, mode)}
+            onClose={() => setExportTarget(null)} />}
           {deleting && <DeleteConfirmation action={deleting} onCancel={() => setDeleting(null)}
             onConfirm={() => void changeBranch(deleting, true)} />}
           {undo && <div className="st-delete-notice" role="status">
