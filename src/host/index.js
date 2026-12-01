@@ -1,4 +1,7 @@
 import { z } from 'zod'
+import Schema from '@deepseek-ai/schemastery'
+import { readFileSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
 import { principalOf, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { TreeLog, VISIBILITY_RECORD, NOTE_RECORD, branchIds } from '../treeLog.js'
 import { MATERIAL_RECORD } from '../material.js'
@@ -56,7 +59,10 @@ const prompt = z.object({
   metadata: z.object({ studyTree: z.object({ id, anchor: anchor.nullable().optional(), versionOf: id.optional(),
     material: materialRef.optional(), branchKind: z.enum(['card', 'quote']).optional() }) }),
 })
-export const inject = ['storageDomain', 'typert', 'sessionPersistence', 'sessions', 'sessionController', 'remoteAccess']
+export const Config = Schema.object({
+  learningGuidePath: Schema.string().description('学习画布的 Markdown 回复指南（绝对路径），留空关闭。'),
+})
+export const inject = ['storageDomain', 'typert', 'sessionPersistence', 'sessions', 'sessionController', 'remoteAccess', 'systemPrompt']
 
 const liveLogs = new WeakMap()
 function liveLog(session) {
@@ -210,7 +216,23 @@ class StudyTreeRemote extends TypertRemoteService {
   save(input) { return this.rows.save(input) }
 }
 
-export async function apply(ctx) {
+export async function apply(ctx, { learningGuidePath } = {}) {
+  if (learningGuidePath) {
+    if (!isAbsolute(learningGuidePath)) throw new Error('学习指南需要使用绝对路径')
+    ctx.systemPrompt.section({
+      name: 'study-tree:learning-guide',
+      order: 10100,
+      interpolate: false,
+      text: ({ agent }) => {
+        if (!agent?.session.isTree) return ''
+        try {
+          return readFileSync(learningGuidePath, 'utf8').trim()
+        } catch (cause) {
+          throw new Error('无法读取学习指南：' + learningGuidePath, { cause })
+        }
+      },
+    })
+  }
   ctx.inject?.(['sessionLogDeepSeek'], scoped => {
     scoped.sessionLogDeepSeek.registerExclusion(({ sessionId }) => ctx.sessions.get(sessionId)?.isTree === true)
   })

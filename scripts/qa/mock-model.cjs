@@ -14,6 +14,12 @@ http
         messages = b.messages || [],
         all = JSON.stringify(messages)
       const pause = all.includes('QA_LAYOUT_SCALE') ? () => Promise.resolve() : sleep
+      if (process.env.DSH_QA_GUIDE && /QA_GUIDE_(TREE|PLAIN)/.test(all) && b.stream && b.tools?.length) {
+        const tree = all.includes('QA_GUIDE_TREE')
+        const system = JSON.stringify([b.system, ...messages.filter(m => m.role === 'system')])
+        fs.appendFileSync(path.join(output, 'guide-requests.jsonl'), JSON.stringify({tree, system}) + '\n')
+        if (tree) fs.writeFileSync(process.env.DSH_QA_GUIDE, 'QA_GUIDE_V2 {{literal}}')
+      }
       if (b.tools?.length)
         fs.writeFileSync(
           path.join(output, 'native-tool-schema.json'),
