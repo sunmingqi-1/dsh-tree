@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Panel, useReactFlow, useStore } from '@xyflow/react'
-import { Plus, Minus, LocateFixed, Scan, Network, ListTree, ChevronDown, Check } from 'lucide-react'
+import { Plus, Minus, LocateFixed, Scan, Network, ListTree, ChevronDown, Check, LayoutGrid, Maximize2 } from 'lucide-react'
 import { MaterialIcon } from './MaterialCard'
 import { materialLabel } from '../material.js'
 import type { Material } from './tree'
@@ -83,13 +83,22 @@ function AddCardMenu({ onAdd }: { onAdd: (kind: Material['kind']) => void }) {
   </>
 }
 
-export function CanvasTools({ focusCurrent, edgeStyle, onEdgeStyle, onArrange, onExpandAll, hiddenCount, onAddCard }) {
+export function CanvasTools({ focusCurrent, edgeStyle, onEdgeStyle, onArrange, onExpandAll, hiddenCount, onAddCard, viewMode, onViewMode }) {
   const flow = useReactFlow(), zoom = useStore(s => Math.round(s.transform[2] * 100))
   return <Panel position="bottom-center" className="st-canvas-tools" role="toolbar" aria-label="画布工具">
     <div className="st-zoom-group">
       <button aria-label="缩小" title="缩小" onClick={() => flow.zoomOut({ duration: 120 })}><Minus size={16} /></button>
       <button className="st-zoom-value" title="恢复 100% 缩放" onClick={() => flow.zoomTo(1, { duration: 120 })}>{zoom}%</button>
       <button aria-label="放大" title="放大" onClick={() => flow.zoomIn({ duration: 120 })}><Plus size={16} /></button>
+    </div>
+    <i className="st-tool-divider" />
+    <div className="st-mode-switch" role="group" aria-label="卡片视图模式">
+      <button type="button" className="st-layout-action" aria-pressed={viewMode === 'map'}
+        title="知识地图模式：卡片默认紧凑展示标题，双击单卡展开"
+        onClick={() => onViewMode('map')}><LayoutGrid size={15} aria-hidden /><span>概览</span></button>
+      <button type="button" className="st-layout-action" aria-pressed={viewMode === 'cards'}
+        title="全文卡片模式：全部卡片展开显示完整内容"
+        onClick={() => onViewMode('cards')}><Maximize2 size={14} aria-hidden /><span>全文</span></button>
     </div>
     <i className="st-tool-divider" />
     {onAddCard && <AddCardMenu onAdd={onAddCard} />}

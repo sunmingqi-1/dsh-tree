@@ -9,14 +9,14 @@ export const CanvasMiniMap = React.memo(function CanvasMiniMap() {
   return <MiniMap
     className="st-minimap"
     position="bottom-right"
-    style={{ width: 176, height: 120 }}
+    style={{ width: 156, height: 104 }}
     ariaLabel="学习树小地图"
     bgColor="var(--st-pane)"
-    maskColor="color-mix(in srgb, var(--st-bg) 72%, transparent)"
-    maskStrokeColor="var(--st-path)"
+    maskColor="color-mix(in srgb, var(--st-bg) 76%, transparent)"
+    maskStrokeColor="color-mix(in srgb, var(--st-ink) 28%, transparent)"
     maskStrokeWidth={1}
     nodeColor={nodeColor}
-    nodeBorderRadius={8}
+    nodeBorderRadius={4}
     pannable
     onClick={(_, point) => flow.setCenter(point.x, point.y, { zoom: flow.getZoom(), duration: 120 })}
   />

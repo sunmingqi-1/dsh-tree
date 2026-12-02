@@ -9,6 +9,6 @@ export function BranchInlet({ turn, onClick }: { turn: CanvasNode; onClick: () =
     aria-label={name} title={name}
     onDoubleClick={event => event.stopPropagation()}
     onClick={event => { event.stopPropagation(); onClick() }}>
-    <Minus size={12} aria-hidden />
+    <Minus size={10} strokeWidth={2.2} aria-hidden />
   </button>
 }

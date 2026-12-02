@@ -30,8 +30,8 @@
   --st-muted: var(--dsw-alias-label-secondary);
   --st-line: var(--dsw-alias-border-l2);
   --st-path: var(--dsw-alias-state-business-primary);
-  --st-edge: color-mix(in srgb, var(--st-muted) 65%, var(--st-line));
-  --st-edge-active: color-mix(in srgb, var(--st-path) 85%, var(--st-ink));
+  --st-edge: color-mix(in srgb, var(--st-ink) 18%, var(--st-bg));
+  --st-edge-active: color-mix(in srgb, var(--st-path) 82%, var(--st-ink));
 }
 .st button:where(:not(.st-native-reader *, .st-native-controls *, .st-native-composer *, .st-native-turn *, .st-native-interaction *)),
 .st textarea,
@@ -963,19 +963,57 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   --st-quote-fill: color-mix(in srgb, var(--st-ink) 6%, var(--st-bg));
   --st-code-fill: color-mix(in srgb, var(--st-ink) 8%, var(--st-bg));
   --st-chip-fill: color-mix(in srgb, var(--st-ink) 13%, var(--st-bg));
+  --st-card-surface: color-mix(in srgb, var(--st-ink) 3.2%, var(--st-bg));
+  background: var(--st-card-surface);
+  border: 1px solid color-mix(in srgb, var(--st-ink) 10%, var(--st-bg));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--st-ink) 4.5%, transparent),
+    0 1px 2px rgb(0 0 0 / 8%),
+    0 6px 18px -10px rgb(0 0 0 / 20%);
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
 }
-.st-card[data-mark] {
-  --st-bg: color-mix(in srgb, var(--st-mark) 16%, var(--dsw-alias-bg-base));
-  --st-soft: color-mix(in srgb, var(--st-mark) 22%, var(--dsw-specific-input-major));
+.st-card:not(.onpath):not(.active) {
+  --st-card-surface: color-mix(in srgb, var(--st-ink) 1.6%, var(--st-bg));
+  border-color: color-mix(in srgb, var(--st-ink) 7.5%, var(--st-bg));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+}
+.st-card:not(.onpath):not(.active) .st-compact-title {
+  color: color-mix(in srgb, var(--st-ink) 76%, var(--st-bg));
+}
+.st-card:hover {
+  --st-card-surface: color-mix(in srgb, var(--st-ink) 3.8%, var(--st-bg));
+  border-color: color-mix(in srgb, var(--st-ink) 18%, var(--st-bg));
+}
+.st-card:hover .st-compact-title {
+  color: var(--st-ink);
+}
+.st-card.onpath:not(.active) {
+  border-color: color-mix(in srgb, var(--st-path) 38%, var(--st-line));
+}
+.st-card.active {
+  border-color: color-mix(in srgb, var(--st-path) 82%, var(--st-ink));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--st-ink) 5%, transparent),
+    0 0 0 2px color-mix(in srgb, var(--st-path) 14%, transparent),
+    0 8px 24px -10px rgb(0 0 0 / 26%);
+}
+.st-card[data-mark]::before {
+  content: '';
+  position: absolute;
+  z-index: 4;
+  inset-inline-start: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 2.5px;
+  border-radius: 0 2px 2px 0;
+  background: var(--st-mark);
+  pointer-events: none;
+}
+.st-card[data-mark]:not(.active) {
+  border-color: color-mix(in srgb, var(--st-mark) 34%, color-mix(in srgb, var(--st-ink) 9%, var(--st-bg)));
 }
 .st-card[data-mark] .st-native-composer [data-composer-card] {
-  background-color: color-mix(in srgb, var(--st-mark) 24%, var(--st-bg));
-  --dsw-elevation-stroke-color: color-mix(in srgb, var(--st-mark) 38%, var(--st-line));
-}
-.st-card[data-mark] .st-body {
-  --dsw-alias-markdown-code-block: var(--st-code-fill);
-  --dsw-alias-markdown-code-block-banner: var(--st-chip-fill);
-  --dsw-alias-markdown-inline-code: var(--st-chip-fill);
+  --dsw-elevation-stroke-color: color-mix(in srgb, var(--st-mark) 36%, var(--st-line));
 }
 .st-card .st-md pre { background-color: var(--dsw-alias-markdown-code-block); }
 .st-card .st-md :not(pre) > code { background-color: var(--dsw-alias-markdown-inline-code); }
@@ -987,8 +1025,9 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
   padding-block: 4px;
   padding-right: 10px;
 }
-.st-card[data-mark] .st-question { background: color-mix(in srgb, var(--st-mark) 32%, var(--dsw-alias-bg-base)); }
-.st-card[data-mark]:not(.active) { border-color: color-mix(in srgb, var(--st-mark) 52%, var(--st-line)); }
+.st-card[data-mark] .st-question {
+  background: color-mix(in srgb, var(--st-mark) 14%, var(--dsw-specific-bubble, var(--st-soft)));
+}
 .st-note-tabs { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 2px; background: color-mix(in srgb, var(--st-muted) 10%, var(--st-bg)); border-radius: 8px; }
 .st .st-note-tabs button { display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 8px; border-radius: 6px; font-size: 11px; line-height: 16px; color: var(--st-muted); }
 .st .st-note-tabs button[aria-pressed="true"] { background: var(--st-bg); color: var(--st-ink); box-shadow: var(--dsw-elevation-soft); }
@@ -1472,3 +1511,380 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 
 .st-path-reader { padding: 16px clamp(12px, 3%, 32px); max-width: 900px; margin: 0 auto; }
 .st-path-reader .st-native-turn + .st-native-turn { margin-top: 24px; }
+
+/* ── Knowledge Map UI: Compact Cards, Semantic Zoom & Swiss-Minimalist Chrome ── */
+.st-bar {
+  height: 44px;
+  padding: 0 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--st-ink) 8%, var(--st-bg));
+}
+.st-bar strong {
+  font-size: 14px;
+  font-weight: 580;
+  letter-spacing: -0.01em;
+}
+.st-title-icon {
+  width: 22px;
+  height: 22px;
+  background: transparent;
+  color: var(--st-muted);
+}
+.st-grid-texture { opacity: 0.45; }
+.st .react-flow__handle {
+  width: 5px;
+  height: 5px;
+  opacity: 0;
+  pointer-events: none;
+}
+.st .react-flow__resize-control.handle {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid var(--st-bg);
+  background: var(--st-muted);
+  opacity: 0;
+  transition: opacity 140ms ease, background-color 140ms ease;
+}
+.st-card.expanded:hover .react-flow__resize-control.handle,
+.st .react-flow__resize-control.handle:hover {
+  opacity: 0.85;
+}
+.st .react-flow__resize-control.handle:hover {
+  background: var(--st-path);
+}
+.st-edge-idle path,
+.st-edge-onpath path {
+  transition: stroke 140ms ease;
+}
+
+/* Fold controls: quiet micro-dots embedded on the border, invisible at rest unless folded */
+.st-outlet-group {
+  --outlet-accent: var(--st-mark, var(--st-path));
+  border: 1px solid color-mix(in srgb, var(--st-ink) 16%, var(--st-bg));
+  background: var(--st-bg);
+  color: var(--st-muted);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+  font: 550 11px/1 var(--dsw-font-family, system-ui);
+  transition: opacity 130ms ease, border-color 130ms ease, color 130ms ease, background-color 130ms ease;
+}
+.st-outlet-group::before { display: none; }
+.st-outlet-group[data-outlet='quote'] { top: 50%; left: calc(100% - 8px); transform: translateY(-50%); }
+.st-outlet-group[data-outlet='card'] { top: calc(100% - 8px); left: 50%; transform: translateX(-50%); }
+.st-outlet-group:not([data-folded]):not(:has(.st-hidden-branches)) {
+  opacity: 0;
+  pointer-events: none;
+}
+.st-card:hover > .st-outlet-group:not([data-folded]):not(:has(.st-hidden-branches)),
+.st-outlet-group:is(:hover, :focus-within) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.st .st-outlet-group > button {
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  gap: 2px;
+}
+.st-outlet-group[data-folded] {
+  border-color: color-mix(in srgb, var(--st-ink) 20%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-ink) 7%, var(--st-bg));
+  color: var(--st-ink);
+}
+.st-outlet-group[data-folded] > button {
+  min-width: 24px;
+  height: 18px;
+  padding: 0 6px;
+}
+.st-outlet-group:hover {
+  border-color: color-mix(in srgb, var(--st-ink) 32%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-ink) 10%, var(--st-bg));
+  color: var(--st-ink);
+}
+.st button.st-inlet {
+  min-width: 16px;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--st-ink) 16%, var(--st-bg));
+  background: var(--st-bg);
+  color: var(--st-muted);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 130ms ease, border-color 130ms ease, color 130ms ease, background-color 130ms ease;
+}
+.st-inlet[data-inlet='quote'] { left: -8px; top: 50%; transform: translateY(-50%); }
+.st-inlet[data-inlet='card'] { left: 50%; top: -8px; transform: translateX(-50%); }
+.st-card:hover > button.st-inlet,
+.st button.st-inlet:is(:hover, :focus-within) {
+  opacity: 1;
+  pointer-events: auto;
+}
+.st button.st-inlet:hover {
+  border-color: color-mix(in srgb, var(--st-ink) 32%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-ink) 10%, var(--st-bg));
+  color: var(--st-ink);
+}
+.st-card:has(> .st-inlet[data-inlet='card']) > .st-card-tools {
+  bottom: calc(100% + 14px);
+}
+
+.st-card-head {
+  background: var(--st-card-surface, var(--st-bg));
+}
+.st .st-head-collapse {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--st-muted);
+}
+.st .st-head-collapse:hover {
+  color: var(--st-ink);
+  background: var(--st-soft);
+}
+
+/* Compact knowledge card */
+.st-card.compact {
+  border-radius: 12px;
+}
+.st-compact-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  height: 100%;
+  padding: 11px 14px 11px 15px;
+  border-radius: inherit;
+  overflow: hidden;
+  border: 0;
+  font-size: 13px;
+  color: var(--st-ink);
+  cursor: grab;
+  align-items: stretch;
+}
+.st-card.compact[data-mark] .st-compact-shell {
+  padding-inline-start: 17px;
+}
+.st-compact-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 18px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--st-muted);
+}
+.st-compact-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  opacity: 0.72;
+}
+.st-card.st-root .st-compact-type {
+  color: var(--st-ink);
+  opacity: 0.88;
+}
+.st-compact-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.st-compact-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.st-compact-status.generating {
+  color: var(--st-path);
+}
+.st-compact-status.generating i {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: st-pulse 1.4s ease-in-out infinite;
+}
+.st-compact-status.failed {
+  color: #d86b6a;
+}
+@keyframes st-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+.st-compact-note-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  color: var(--st-muted);
+}
+.st .st-compact-expand {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border-radius: 5px;
+  color: var(--st-muted);
+  opacity: 0;
+  transition: opacity 130ms ease, background-color 130ms ease, color 130ms ease;
+}
+.st-card.compact:is(:hover, .active, :focus-within) .st-compact-expand {
+  opacity: 1;
+}
+.st .st-compact-expand:hover {
+  background: color-mix(in srgb, var(--st-ink) 8%, transparent);
+  color: var(--st-ink);
+}
+.st-compact-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 560;
+  line-height: 1.42;
+  letter-spacing: -0.012em;
+  color: var(--st-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  user-select: none;
+  cursor: grab;
+  transition: color 140ms ease;
+}
+.st .st-compact-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0 0 0 7px;
+  border-left: 2px solid color-mix(in srgb, var(--st-ink) 20%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--st-muted);
+  font-size: 11.5px;
+  line-height: 16px;
+  overflow: hidden;
+}
+.st .st-compact-quote span:first-child { display: none; }
+.st .st-compact-quote span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st .st-compact-quote:hover {
+  background: transparent;
+  border-left-color: var(--st-path);
+  color: var(--st-ink);
+}
+.st-compact-sub {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  line-height: 16px;
+  color: var(--st-muted);
+  opacity: 0.78;
+  overflow: hidden;
+}
+.st-compact-sub > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-compact-sub.error {
+  color: #d86b6a;
+  opacity: 1;
+}
+.st-compact-lang {
+  flex: none;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--st-ink) 7%, transparent);
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+/* Semantic zoom: at far zoom levels, compact cards become crisp concept tiles */
+.st .react-flow[data-zoom-tier='far'] .st-card.compact .st-compact-meta,
+.st .react-flow[data-zoom-tier='far'] .st-card.compact .st-compact-sub,
+.st .react-flow[data-zoom-tier='far'] .st-card.compact .st-compact-quote {
+  display: none;
+}
+.st .react-flow[data-zoom-tier='far'] .st-card.compact .st-compact-shell {
+  justify-content: center;
+  padding: 12px 16px;
+}
+.st .react-flow[data-zoom-tier='far'] .st-card.compact .st-compact-title {
+  font-size: 16.5px;
+  line-height: 1.34;
+  -webkit-line-clamp: 3;
+}
+
+/* Restraint-first floating chrome & segmented mode switch */
+.st-card-tools {
+  padding: 3px;
+  border-radius: 10px;
+  border-color: color-mix(in srgb, var(--st-ink) 11%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-pane) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 14px -4px rgb(0 0 0 / 24%);
+}
+.st .st-canvas-tools {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 11px;
+  border-color: color-mix(in srgb, var(--st-ink) 11%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-pane) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 16px -4px rgb(0 0 0 / 24%);
+}
+.st .st-canvas-tools button {
+  height: 28px;
+  min-width: 28px;
+  padding: 0 7px;
+  border-radius: 7px;
+}
+.st .st-minimap {
+  border-radius: 10px;
+  border-color: color-mix(in srgb, var(--st-ink) 10%, var(--st-bg));
+  background: color-mix(in srgb, var(--st-pane) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.st-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--st-ink) 5%, transparent);
+}
+.st .st-canvas-tools .st-mode-switch button {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+.st .st-canvas-tools .st-mode-switch button[aria-pressed='true'] {
+  background: var(--st-bg);
+  color: var(--st-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 16%);
+}

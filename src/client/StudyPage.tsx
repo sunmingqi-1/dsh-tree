@@ -21,6 +21,12 @@ import {
   Ellipsis,
   GripHorizontal,
   RotateCcw,
+  Maximize2,
+  Minimize2,
+  CircleDot,
+  Code2,
+  FileText,
+  AlertCircle,
   X,
 } from 'lucide-react'
 import {
@@ -28,6 +34,7 @@ import {
   Handle,
   Position,
   NodeResizer,
+  useStore,
   type ReactFlowInstance,
   type Viewport,
 } from '@xyflow/react'
@@ -56,7 +63,9 @@ import { rasterPolicy, visibleHeaderRaster } from './raster'
 import { bindRightPan } from './rightPan'
 import { NativeTurnSeat } from './NativeTurn'
 import { useNodePending, NativeInteractionSeat, RunningStatus } from './NativeInteraction'
-import { DEFAULT_CARD_SIZE, MIN_CARD_SIZE } from './cardSize'
+import { COMPACT_CARD_SIZE, DEFAULT_CARD_SIZE, MIN_CARD_SIZE } from './cardSize'
+
+const MAP_LAYOUT_VERSION = 4
 
 const UI = createContext<any>(null)
 const Interaction = createContext<any>(null)
@@ -167,22 +176,44 @@ function CardNoteView({ study, node, editing }) {
   return <div className="st-note-preview st-native-controls" data-note-source data-answer={node.id}><NotePreview text={note.content} /></div>
 }
 
+function compactSnippet(node: CanvasNode, title: string) {
+  if (node.kind === 'code') {
+    const first = node.content.split(/\r?\n/).map(line => line.trim()).find(Boolean)
+    return { kind: 'code' as const, lang: node.language || 'code', text: first || '空白代码片段' }
+  }
+  if (node.kind === 'markdown') {
+    const lines = node.content.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    const body = lines.find(line => line.replace(/^(?:#{1,6}|>|[-*+])\s+/, '') !== title) || lines[0] || '空白笔记'
+    return { kind: 'text' as const, text: body.replace(/^(?:#{1,6}|>|[-*+])\s+/, '') }
+  }
+  if (node.status === 'failed' && node.error) return { kind: 'error' as const, text: node.error }
+  const q = node.question.trim().replace(/\s+/g, ' ')
+  if (q && q !== title.trim()) return { kind: 'text' as const, text: q }
+  return null
+}
+
 function Card({ data, resizing: nodeResizing }) {
   const ui = useContext(UI),
     n: CanvasNode = data.turn
   const interaction = useContext(Interaction)
   const active = n.id === ui.active
+  const expanded = !!data.expanded
+  const pending = useNodePending(ui.study, n.kind ? null : n)
   const noteMode = !n.kind && n.logged && n.endSeq != null && ui.prefs.noteViews?.[n.id]
   const [editingNote, setEditingNote] = useState(false)
   const mark = n.mark && nodeMarks[n.mark]
-  const customSize = ui.prefs.dimensions[n.id]
+  const customSize = expanded && ui.prefs.dimensions[n.id]
   const card = useRef<HTMLElement>(null)
   const header = useRef<HTMLElement>(null)
   const focusMaterial = n.kind && ui.newMaterialId === n.id
+  useEffect(() => {
+    if (pending && !expanded) ui.setCardExpanded(n.id, true)
+  }, [pending, expanded, n.id])
   useLayoutEffect(() => {
     if (focusMaterial) ui.clearMaterialFocus(n.id)
   }, [focusMaterial, n.id])
   useEffect(() => {
+    if (!expanded) return
     const body = card.current?.querySelector<HTMLElement>('.st-body')
     if (!body || n.kind || n.endSeq !== null) return
     let pinned = true, frame = 0
@@ -194,7 +225,7 @@ function Card({ data, resizing: nodeResizing }) {
     body.addEventListener('scroll', scroll)
     observer.observe(body, { childList: true, subtree: true, characterData: true })
     return () => { observer.disconnect(); body.removeEventListener('scroll', scroll); cancelAnimationFrame(frame) }
-  }, [n.id, !n.kind && n.endSeq])
+  }, [expanded, n.id, !n.kind && n.endSeq])
   useLayoutEffect(() => {
     if (!card.current) return
     const observer = new ResizeObserver(([entry]) => {
@@ -217,88 +248,170 @@ function Card({ data, resizing: nodeResizing }) {
     })
     observer.observe(header.current)
     return () => { observer.disconnect(); unwatch() }
-  }, [interaction.headerRaster])
+  }, [interaction.headerRaster, expanded])
+
+  const title = ui.study.titleFor(n)
+  const hasNote = !n.kind && ui.study.notes.has(n.id)
+  const isGenerating = !n.kind && (n.status === 'sending' || n.status === 'preparing')
+  const isFailed = !n.kind && n.status === 'failed'
+  const snippet = !expanded && !n.anchor ? compactSnippet(n, title) : null
+  const TypeIcon = n.kind === 'code' ? Code2 : n.kind === 'markdown' ? FileText : !n.parentId ? CircleDot : GitBranch
+  const typeLabel = n.kind === 'code' ? '代码' : n.kind === 'markdown' ? 'Markdown'
+    : !n.parentId ? '起点' : isQuoteBranch(n) ? '引用' : '追问'
+
   return (
     <article
       ref={card}
       data-material-kind={n.kind}
-      aria-label={n.kind ? n.question : undefined}
+      data-card-mode={expanded ? 'expanded' : 'compact'}
+      aria-label={n.kind ? n.question : title}
       data-mark={mark ? n.mark : undefined}
       style={mark ? { '--st-mark': mark.color } as React.CSSProperties : undefined}
-      className={'st-card ' + (active ? 'active ' : '') + (customSize || nodeResizing ? 'sized ' : '') + (ui.pathIds.has(n.id) ? 'onpath' : '')}
+      className={
+        'st-card ' +
+        (expanded ? 'expanded ' : 'compact ') +
+        (!n.parentId ? 'st-root ' : '') +
+        (active ? 'active ' : '') +
+        (customSize || nodeResizing ? 'sized ' : '') +
+        (ui.pathIds.has(n.id) ? 'onpath' : '')
+      }
       onClick={(event) => {
         if (event.target.closest('[data-answer]') && !window.getSelection()?.isCollapsed) return
         ui.pick(n)
       }}
+      onDoubleClick={(event) => {
+        if (expanded) return
+        if (event.target.closest('button, a, input, textarea')) return
+        event.stopPropagation()
+        ui.pick(n)
+        ui.setCardExpanded(n.id, true)
+      }}
     >
       {active && ui.showCardTools && <div className="st-card-tools nodrag nopan" role="toolbar" aria-label="卡片操作" onClick={event => event.stopPropagation()}>
+        <button type="button" onClick={() => ui.setCardExpanded(n.id, !expanded)}
+          title={expanded ? '收起为概览卡' : '展开阅读全文'}>
+          {expanded ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+          {expanded ? '收起' : '展开'}
+        </button>
         <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
         <DeleteCardButton node={n} />
-        {noteMode && <button type="button" onClick={() => setEditingNote(!editingNote)}>
+        {expanded && noteMode && <button type="button" onClick={() => setEditingNote(!editingNote)}>
           {editingNote ? <Eye size={14} aria-hidden /> : <SquarePen size={14} aria-hidden />}{editingNote ? '预览' : '编辑'}
         </button>}
       </div>}
-      <NodeResizer
+      {expanded && <NodeResizer
         isVisible={active}
         minWidth={MIN_CARD_SIZE.width}
         minHeight={MIN_CARD_SIZE.height}
         onResizeStart={() => interaction.begin(n.id, 'resize')}
         onResizeEnd={(_, size) => interaction.finish(n.id, size)}
-      />
+      />}
       <Handle id="incoming" type="target" position={isQuoteBranch(n) ? Position.Left : Position.Top} />
       {n.parentId && <BranchInlet turn={n} onClick={() => ui.toggleBranch(ui.byId.get(n.parentId), n, true)} />}
-      {n.kind ? <ViewportAnswer defer={data.largeTree && !active}>
-        <MaterialCard study={ui.study} material={n} autoFocus={focusMaterial} nodeActions={<>
-          {n.anchor && <button type="button" title={n.anchor.text} aria-label={'定位引用原文：' + n.anchor.text}
-            onClick={() => void ui.back(n)}>↖</button>}
-          <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
-        </>} />
-      </ViewportAnswer> : <header className="st-card-head" ref={header}>
-        <div className="st-grip">
-          <div className="st-head-meta">
-            <div className="st-head-type">
-              <i aria-hidden="true" />
-              <span className="st-kind">{n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}</span>
+
+      {!expanded ? (
+        <div className="st-compact-shell st-grip">
+          <div className="st-compact-meta">
+            <span className="st-compact-type">
+              <TypeIcon size={12} aria-hidden />
+              <span>{typeLabel}</span>
+            </span>
+            <span className="st-compact-badges">
+              {isGenerating && <span className="st-compact-status generating" title="正在生成"><i />生成中</span>}
+              {!isGenerating && isFailed && <span className="st-compact-status failed" title="生成失败"><AlertCircle size={12} aria-hidden />失败</span>}
+              {hasNote && <span className="st-compact-note-dot" title="已有笔记"><SquarePen size={11} aria-hidden /></span>}
+              <button
+                type="button"
+                className="st-compact-expand nodrag nopan"
+                aria-label="展开卡片"
+                title="展开卡片 (双击)"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  ui.pick(n)
+                  ui.setCardExpanded(n.id, true)
+                }}
+              >
+                <Maximize2 size={12} aria-hidden />
+              </button>
+            </span>
+          </div>
+          <h3 className="st-compact-title" title={title}>{title}</h3>
+          {n.anchor ? (
+            <button
+              type="button"
+              className="st-compact-quote nodrag nopan"
+              title={'定位引用原文：' + n.anchor.text}
+              onClick={(e) => { e.stopPropagation(); void ui.back(n) }}
+            >
+              <span>↖</span>
+              <span>{n.anchor.text}</span>
+            </button>
+          ) : snippet ? (
+            <p className={'st-compact-sub ' + snippet.kind}>
+              {snippet.kind === 'code' && <code className="st-compact-lang">{snippet.lang}</code>}
+              <span>{snippet.text}</span>
+            </p>
+          ) : null}
+        </div>
+      ) : <>
+        {n.kind ? <ViewportAnswer defer={data.largeTree && !active}>
+          <MaterialCard study={ui.study} material={n} autoFocus={focusMaterial} nodeActions={<>
+            {n.anchor && <button type="button" title={n.anchor.text} aria-label={'定位引用原文：' + n.anchor.text}
+              onClick={() => void ui.back(n)}>↖</button>}
+            <button type="button" title="收起为概览卡" aria-label="收起为概览卡"
+              onClick={() => ui.setCardExpanded(n.id, false)}><Minimize2 size={14} aria-hidden /></button>
+            <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
+          </>} />
+        </ViewportAnswer> : <header className="st-card-head" ref={header}>
+          <div className="st-grip">
+            <div className="st-head-meta">
+              <div className="st-head-type">
+                <i aria-hidden="true" />
+                <span className="st-kind">{n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}</span>
+              </div>
+              {(n.anchor || n.material) && (
+                <button className="st-quote nodrag nopan" title={n.anchor?.text} aria-label={n.anchor ? '定位引用原文：' + n.anchor.text : '查看提问时的资料'}
+                  onClick={event => { event.stopPropagation(); ui.back(n) }}>
+                  ↖ {n.anchor?.text || '参考资料'}
+                </button>
+              )}
+              <div className="st-head-actions">
+                {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => { e.stopPropagation(); ui.pick(n) }}>
+                  <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}><BookOpen size={13} aria-hidden />原文</button>
+                  <button aria-pressed={!!noteMode} onClick={() => { if (!noteMode) setEditingNote(true); ui.noteView(n.id, true) }}><SquarePen size={13} aria-hidden />笔记</button>
+                </div>}
+                {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
+                <button type="button" className="st-head-collapse nodrag nopan" title="收起为概览卡" aria-label="收起为概览卡"
+                  onClick={e => { e.stopPropagation(); ui.setCardExpanded(n.id, false) }}><Minimize2 size={13} aria-hidden /></button>
+              </div>
             </div>
-            {(n.anchor || n.material) && (
-              <button className="st-quote nodrag nopan" title={n.anchor?.text} aria-label={n.anchor ? '定位引用原文：' + n.anchor.text : '查看提问时的资料'}
-                onClick={event => { event.stopPropagation(); ui.back(n) }}>
-                ↖ {n.anchor?.text || '参考资料'}
+          </div>
+        </header>}
+        {!n.kind && (
+            <div className="st-answer-region">
+            <div className="st-body nowheel nodrag nopan">
+              <div className="st-question" title={n.question}>{n.question}</div>
+              <ViewportAnswer defer={data.largeTree && !active && n.endSeq != null}>
+                {noteMode ? <CardNoteView study={ui.study} node={n} editing={active && editingNote} />
+                  : <Answer study={ui.study} n={n} />}
+              </ViewportAnswer>
+            </div>
+            {!n.kind && n.versionOf && ui.byId.has(n.versionOf) && (
+              <button
+                className="st-fold nodrag"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  ui.focus(ui.byId.get(n.versionOf))
+                }}
+              >
+                查看原问题 ↗
               </button>
             )}
-            <div className="st-head-actions">
-              {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => { e.stopPropagation(); ui.pick(n) }}>
-                <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}><BookOpen size={13} aria-hidden />原文</button>
-                <button aria-pressed={!!noteMode} onClick={() => { if (!noteMode) setEditingNote(true); ui.noteView(n.id, true) }}><SquarePen size={13} aria-hidden />笔记</button>
-              </div>}
-              {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
             </div>
-          </div>
-        </div>
-      </header>}
-      {!n.kind && (
-          <div className="st-answer-region">
-          <div className="st-body nowheel nodrag nopan">
-            <div className="st-question" title={n.question}>{n.question}</div>
-            <ViewportAnswer defer={data.largeTree && !active && n.endSeq != null}>
-              {noteMode ? <CardNoteView study={ui.study} node={n} editing={active && editingNote} />
-                : <Answer study={ui.study} n={n} />}
-            </ViewportAnswer>
-          </div>
-          {!n.kind && n.versionOf && ui.byId.has(n.versionOf) && (
-            <button
-              className="st-fold nodrag"
-              onClick={(e) => {
-                e.stopPropagation()
-                ui.focus(ui.byId.get(n.versionOf))
-              }}
-            >
-              查看原问题 ↗
-            </button>
-          )}
-          </div>
-      )}
-      {active && <Composer key={n.id} id={n.id} />}
+        )}
+        {active && <Composer key={n.id} id={n.id} />}
+      </>}
+
       <Handle id="card" type="source" position={Position.Bottom} />
       <Handle id="quote" type="source" position={Position.Right} />
       {(['card', 'quote'] as const).map(direction => (
@@ -318,6 +431,8 @@ const emptyPrefs = () => ({
   selected: {},
   drafts: {},
   expanded: {},
+  expandedCards: {} as Record<string, boolean>,
+  viewMode: 'map' as 'map' | 'cards',
   positions: {},
   dimensions: {},
   noteViews: {},
@@ -333,6 +448,8 @@ function readPrefs() {
   try {
     const saved = { ...emptyPrefs(), ...JSON.parse(localStorage.getItem(key) || '{}') }
     if (saved.edgeStyle === 'straight') saved.edgeStyle = 'rounded-step'
+    if (saved.viewMode !== 'map' && saved.viewMode !== 'cards') saved.viewMode = 'map'
+    if (!saved.expandedCards || typeof saved.expandedCards !== 'object') saved.expandedCards = {}
     if (!saved.nativeFrameVersion) {
       saved.width = Math.max(480, saved.width)
       saved.nativeFrameVersion = 1
@@ -353,6 +470,14 @@ function readPrefs() {
 
 const noMousePan: number[] = []
 
+function CanvasZoomTier({ target }: { target: React.RefObject<HTMLDivElement | null> }) {
+  const tier = useStore(s => s.transform[2] < 0.62 ? 'far' : 'near')
+  useLayoutEffect(() => {
+    if (target.current) target.current.dataset.zoomTier = tier
+  }, [target, tier])
+  return null
+}
+
 // React Flow owns live positions and measurements. Persist coordinates on pointer release.
 function Canvas({
   nodes,
@@ -370,6 +495,8 @@ function Canvas({
   onExpandAll,
   hiddenCount,
   onAddCard,
+  viewMode,
+  onViewMode,
 }) {
   const { display, onNodesChange, begin, finish } = useAdaptiveNodes(nodes, onCommit, interacting)
   const [headerRaster] = useState(() => visibleHeaderRaster(view.zoom))
@@ -433,6 +560,7 @@ function Canvas({
       deleteKeyCode={null}
     >
       <CanvasBackground />
+      <CanvasZoomTier target={canvas} />
       <CanvasMiniMap />
       <CanvasTools
         focusCurrent={focusCurrent}
@@ -442,6 +570,8 @@ function Canvas({
         onExpandAll={onExpandAll}
         hiddenCount={hiddenCount}
         onAddCard={onAddCard}
+        viewMode={viewMode}
+        onViewMode={onViewMode}
       />
     </ReactFlow>
     </Interaction.Provider>
@@ -507,8 +637,9 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const visibleTurns = React.useMemo(() => turns.filter(n => visibleIds.has(n.id)), [turns, visibleIds])
   useEffect(() => () => study.stopTitles(), [study, treeId])
   useEffect(() => {
-    study.scheduleTitles(path)
-  }, [study, path])
+    const rest = visibleTurns.filter(n => !pathIds.has(n.id))
+    study.scheduleTitles([...path, ...rest])
+  }, [study, path, visibleTurns, pathIds])
   const patch = (props) => setPrefs((p) => ({ ...p, ...props }))
   const field = (name, id, value) =>
     setPrefs((p) => ({ ...p, [name]: { ...p[name], [id]: value } }))
@@ -558,9 +689,40 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   }, [study])
   const sizes = useRef<Sizes>({})
   const interacting = useRef(false)
-  for (const [id, size] of Object.entries(prefs.dimensions)) sizes.current[id] = size
+  const isCardExpanded = (id: string) =>
+    id in prefs.expandedCards ? !!prefs.expandedCards[id] : prefs.viewMode === 'cards'
+  for (const turn of turns) {
+    sizes.current[turn.id] = isCardExpanded(turn.id)
+      ? (prefs.dimensions[turn.id] ?? DEFAULT_CARD_SIZE)
+      : COMPACT_CARD_SIZE
+  }
   const layoutInput = useRef({ treeId, visibleTurns, visibleIds, children })
   layoutInput.current = { treeId, visibleTurns, visibleIds, children }
+  const setCardExpanded = React.useCallback((id: string, next: boolean) => {
+    setPrefs((current) => {
+      const was = id in current.expandedCards ? !!current.expandedCards[id] : current.viewMode === 'cards'
+      if (was === next) return current
+      const expandedCards = { ...current.expandedCards, [id]: next }
+      const nextSize = next ? (current.dimensions[id] ?? DEFAULT_CARD_SIZE) : COMPACT_CARD_SIZE
+      const prevSize = was ? (current.dimensions[id] ?? DEFAULT_CARD_SIZE) : COMPACT_CARD_SIZE
+      sizes.current[id] = nextSize
+      const { treeId, visibleTurns, visibleIds, children } = layoutInput.current
+      const stored = current.positions[treeId]
+      if (!stored || current.layoutVersions[treeId] !== MAP_LAYOUT_VERSION || !stored[id]) {
+        return { ...current, expandedCards }
+      }
+      const base: Rects = Object.fromEntries(visibleTurns.filter(n => stored[n.id]).map(n => [n.id, {
+        ...stored[n.id], ...(n.id === id ? prevSize : (sizes.current[n.id] ?? COMPACT_CARD_SIZE)),
+      }]))
+      if (!base[id]) return { ...current, expandedCards }
+      const adapted = adaptLayout(base, id, { ...stored[id], ...nextSize })
+      return {
+        ...current,
+        expandedCards,
+        positions: { ...current.positions, [treeId]: moveBranches(children, stored, visibleIds, adapted) },
+      }
+    })
+  }, [])
   const measure = React.useCallback((id, size) => {
     const previous = sizeOf(id, sizes.current)
     sizes.current[id] = size
@@ -568,7 +730,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     setPrefs((current) => {
       const { treeId, visibleTurns, visibleIds, children } = layoutInput.current
       const stored = current.positions[treeId]
-      if (!stored || current.layoutVersions[treeId] !== LAYOUT_VERSION) return current
+      if (!stored || current.layoutVersions[treeId] !== MAP_LAYOUT_VERSION) return current
       const base: Rects = Object.fromEntries(visibleTurns.filter(n => stored[n.id]).map(n => [n.id, {
         ...stored[n.id], ...(n.id === id ? previous : sizeOf(n.id, sizes.current)),
       }]))
@@ -582,7 +744,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
           }
     })
   }, [])
-  const migrating = prefs.layoutVersions[treeId] !== LAYOUT_VERSION
+  const migrating = prefs.layoutVersions[treeId] !== MAP_LAYOUT_VERSION
   const stored = prefs.positions[treeId] || emptyPositions
   const device = useRef({ drafts: prefs.drafts, scroll: prefs.scroll, views: { ...prefs.views } })
   const lastVisible = useRef(new Set<string>())
@@ -602,7 +764,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     if (all) setBranchFolds(turns.map(n => [n.id, 'both'] as const), false, children)
     setPrefs((current) => ({
       ...current,
-      layoutVersions: { ...current.layoutVersions, [treeId]: LAYOUT_VERSION },
+      layoutVersions: { ...current.layoutVersions, [treeId]: MAP_LAYOUT_VERSION },
       positions: {
         ...current.positions,
         [treeId]: all ? placed : moveBranches(children, current.positions[treeId] || {}, visibleIds, placed),
@@ -612,6 +774,35 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         if (flow.current === canvas) canvas?.fitView({ padding: 0.15, maxZoom: 1, duration: 180 })
+      }),
+    )
+  }
+  function changeViewMode(mode: 'map' | 'cards') {
+    if (prefs.viewMode === mode && !Object.keys(prefs.expandedCards).length) return
+    if (!treeId) {
+      patch({ viewMode: mode, expandedCards: {} })
+      return
+    }
+    const nextSizes: Sizes = {}
+    for (const turn of turns) {
+      nextSizes[turn.id] = mode === 'cards' ? (prefs.dimensions[turn.id] ?? DEFAULT_CARD_SIZE) : COMPACT_CARD_SIZE
+    }
+    Object.assign(sizes.current, nextSizes)
+    const placed = arrange(visibleTurns, nextSizes)
+    setPrefs((current) => ({
+      ...current,
+      viewMode: mode,
+      expandedCards: {},
+      layoutVersions: { ...current.layoutVersions, [treeId]: MAP_LAYOUT_VERSION },
+      positions: {
+        ...current.positions,
+        [treeId]: moveBranches(children, current.positions[treeId] || {}, visibleIds, placed),
+      },
+    }))
+    const canvas = flow.current
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (flow.current === canvas) canvas?.fitView({ padding: 0.14, maxZoom: 1, duration: 220 })
       }),
     )
   }
@@ -668,7 +859,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
       setPrefs((current) => (current.positions[treeId] || emptyPositions) !== stored ? current : ({
         ...current,
         positions: { ...current.positions, [treeId]: positions },
-        layoutVersions: { ...current.layoutVersions, [treeId]: LAYOUT_VERSION },
+        layoutVersions: { ...current.layoutVersions, [treeId]: MAP_LAYOUT_VERSION },
       }))
     }
   }, [treeId, visibleIds, migrating, positions, stored])
@@ -726,6 +917,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         anchor, content: anchor?.text ?? '', language, revision: 0, created: Date.now(),
       })
       setNewMaterialId(saved.id)
+      setCardExpanded(saved.id, true)
       study.open(saved.id)
     } catch (error) { setError(error.message) }
   }
@@ -755,13 +947,14 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     if (!parent.kind) field('noteViews', parent.id, false)
     study.turns.reveal.get(parent.id)?.()
     field('expanded', parent.id, true)
-    requestAnimationFrame(() => {
+    setCardExpanded(parent.id, true)
+    requestAnimationFrame(() => requestAnimationFrame(() => {
       const body = Array.from(root.current?.querySelectorAll<HTMLElement>('.st-card [data-answer="' + CSS.escape(parent.id) + '"]') || [])
         .find(element => element.getClientRects().length)
       if (body && locate(body, n.anchor)) return
       if (parent.kind === 'code') setMaterialHistory({ material: parent, versionAnchor: n.anchor })
       else if (body) setError('已返回来源节点，原句位置无法唯一确定')
-    })
+    }))
   }
   async function submit(parent, raw, anchor, versionOf?: string) {
     const prompt = raw.trim() || (anchor ? '请解释「' + anchor.text + '」' : '')
@@ -852,6 +1045,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     const current = selection, node = byId.get(current.id)
     if (!node) return
     setSelection({ ...current, mode: 'adding' })
+    setCardExpanded(node.id, true)
     select(node)
     try {
       await study.composers.addToCard(node, current.anchor)
@@ -863,40 +1057,49 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   }
   const nodes = React.useMemo(
     () =>
-      visibleTurns.map((n) => ({
-        id: n.id,
-        type: 'turn',
-        data: {
-          turn: n,
-          largeTree: visibleTurns.length >= 24,
-          children: children.get(n.id),
-        },
-        dragHandle: '.st-grip',
-        position: positions[n.id],
-        selected: n.id === active,
-        style: prefs.dimensions[n.id] ?? DEFAULT_CARD_SIZE,
-      })),
-    [visibleTurns, children, positions, active, prefs.dimensions],
+      visibleTurns.map((n) => {
+        const expanded = n.id in prefs.expandedCards ? !!prefs.expandedCards[n.id] : prefs.viewMode === 'cards'
+        return {
+          id: n.id,
+          type: 'turn',
+          data: {
+            turn: n,
+            expanded,
+            largeTree: visibleTurns.length >= 24,
+            children: children.get(n.id),
+          },
+          dragHandle: '.st-grip',
+          position: positions[n.id],
+          selected: n.id === active,
+          style: expanded ? (prefs.dimensions[n.id] ?? DEFAULT_CARD_SIZE) : COMPACT_CARD_SIZE,
+        }
+      }),
+    [visibleTurns, children, positions, active, prefs.dimensions, prefs.viewMode, prefs.expandedCards],
   )
   const edges = React.useMemo(
     () =>
       visibleTurns
         .filter((n) => n.parentId)
-        .map((n) => ({
-          id: n.id,
-          source: n.parentId,
-          sourceHandle: isQuoteBranch(n) ? 'quote' : 'card',
-          target: n.id,
-          targetHandle: 'incoming',
-          type: prefs.edgeStyle === 'rounded-step' ? 'smoothstep' : 'default',
-          pathOptions: { borderRadius: 12, offset: 24 },
-          style: {
-            stroke: pathIds.has(n.id) ? 'var(--st-edge-active)' : 'var(--st-edge)',
-            strokeWidth: pathIds.has(n.id) ? 2.5 : 2,
-            vectorEffect: 'non-scaling-stroke',
-            strokeLinecap: 'round',
-          },
-        })),
+        .map((n) => {
+          const onPath = pathIds.has(n.id)
+          return {
+            id: n.id,
+            source: n.parentId,
+            sourceHandle: isQuoteBranch(n) ? 'quote' : 'card',
+            target: n.id,
+            targetHandle: 'incoming',
+            type: prefs.edgeStyle === 'rounded-step' ? 'smoothstep' : 'default',
+            className: onPath ? 'st-edge-onpath' : 'st-edge-idle',
+            zIndex: onPath ? 1 : 0,
+            pathOptions: { borderRadius: 16, offset: 22 },
+            style: {
+              stroke: onPath ? 'var(--st-edge-active)' : 'var(--st-edge)',
+              strokeWidth: onPath ? 1.75 : 1.25,
+              vectorEffect: 'non-scaling-stroke',
+              strokeLinecap: 'round',
+            },
+          }
+        }),
     [visibleTurns, pathIds, prefs.edgeStyle],
   )
   return (
@@ -911,6 +1114,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         counts,
         busy,
         measure,
+        setCardExpanded,
         submit,
         pick,
         focus,
@@ -1094,6 +1298,8 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
               onView={v => { device.current.views[treeId] = v; schedule() }}
               edgeStyle={prefs.edgeStyle}
               onEdgeStyle={(edgeStyle) => patch({ edgeStyle })}
+              viewMode={prefs.viewMode}
+              onViewMode={changeViewMode}
               onArrange={() => autoArrange('visible')}
               onExpandAll={() => autoArrange('all')}
               hiddenCount={turns.length - visibleTurns.length}
