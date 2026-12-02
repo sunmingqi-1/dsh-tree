@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import Schema from '@deepseek-ai/schemastery'
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { principalOf, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { TreeLog, VISIBILITY_RECORD, NOTE_RECORD, branchIds } from '../treeLog.js'
 import { MATERIAL_RECORD } from '../material.js'
@@ -116,6 +118,32 @@ class StudyTreeRemote extends TypertRemoteService {
     prepareTreePrompt(this.ctx, found.agent, request)
     await this.ctx.sessions.flush(found.agent.session)
     return { prepared: true }
+  }
+
+  async retryTurn(input) {
+    const request = z.object({ sessionId: z.string().min(1), id,
+      endSeq: z.number().int().nonnegative() }).parse(input)
+    this.checkPromptAccess(request)
+    const found = await this.ctx.sessionController.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    const { agent } = found
+    const { session } = agent
+    this.ctx.invocation?.signal?.throwIfAborted()
+    this.checkPromptAccess(request)
+    if (agent.status !== 'idle') throw new Error('请等待当前回复结束后再重试')
+    return agent.runMaintenance(async () => {
+      const log = liveLog(session)
+      const node = log.nodes.get(request.id)
+      if (!session.isTree || !node?.promptRecorded || node.status !== 'failed' || node.endSeq !== request.endSeq
+        || log.hiddenIds().has(request.id)) throw new Error('该回复已更新或不可重试')
+      if (agent.inbox.nextTurn.length || agent.inbox.nextStep.some(item => item.source?.kind === 'user'))
+        throw new Error('请等待排队的提问处理后再重试')
+      // A routed continuation starts at this card's boundary even when a sibling ran last.
+      agent.followup(createUserMessage({ content: [], source: { kind: 'retry', rpcId: randomUUID() },
+        turnParent: { continuationOf: node.turn } }))
+      await this.ctx.sessions.flush(session)
+      return { accepted: true }
+    })
   }
 
   async setBranchDeleted(input) {
@@ -413,7 +441,7 @@ export async function apply(ctx, { learningGuidePath } = {}) {
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
-    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
+    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'retryTurn', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
       id: 'dsh-study-tree#studyTree/' + method,
       service: serviceKey,
       namespace: serviceKey,

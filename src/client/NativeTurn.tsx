@@ -233,7 +233,10 @@ function NativeTurnView(props) {
     fileDrag,
     t,
   } = props
-  const signature = useChat((snapshot) => turnKeys(snapshot, studyNode.requestId, reader, studyNode.activeTurns ?? (studyNode.logged ? [studyNode.turn] : undefined)))
+  const visibleTurns = studyNode.activeTurns ?? (studyNode.logged ? [studyNode.turn] : undefined)
+  const retriedTurns = new Set<number>(studyNode.continuations?.flatMap(part =>
+    part.retryOf !== undefined && visibleTurns?.includes(part.turn) ? [part.retryOf] : []))
+  const signature = useChat(snapshot => turnKeys(snapshot, studyNode.requestId, reader, visibleTurns, retriedTurns))
   const [expanded, updateExpanded] = useState<boolean | null>(() => {
     try {
       const saved = localStorage.getItem('dsh-study-tree:process:' + studyNode.id)

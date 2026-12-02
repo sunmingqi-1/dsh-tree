@@ -39,7 +39,8 @@ export interface Turn extends CardNode {
   turn?: number
   activeTurns?: number[]
   parentTurns?: number[]
-  continuations?: { turn: number; startSeq: number }[]
+  continuations?: { turn: number; startSeq: number; retryOf?: number }[]
+  promptRecorded?: boolean
   startSeq?: number
   boundarySeq?: number | null
   versionOf?: string

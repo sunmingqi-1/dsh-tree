@@ -1237,6 +1237,8 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 .st-turn-unknown { font-size: 12px; color: var(--st-muted); }
 .st-turn-error { padding: 8px 0; font-size: 12px; color: var(--st-muted); }
 .st-turn-error button { color: var(--st-path); cursor: pointer; border: 0; background: transparent; padding: 4px; }
+.st-retry-answer { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--st-muted); font-size: 12px; }
+.st .st-retry-answer button { display: inline-flex; align-items: center; gap: 6px; }
 .st-running-status { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 12px; border: 1px solid var(--st-line); border-radius: 14px; background: var(--st-soft); color: var(--st-muted); font-size: 12px; box-shadow: var(--dsw-elevation-soft); }
 .st-running-status > span { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
 .st-running-status i { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--st-path); }

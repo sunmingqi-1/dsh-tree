@@ -122,6 +122,7 @@ async function main() {
       throw new Error('宿主未打印访问地址')
     }
     await boot()
+    run(process.execPath, [path.join(__dirname, 'turn-retry.cjs')], childEnv)
     run(process.execPath, [path.join(__dirname, 'learning-guide.cjs')], childEnv)
     run(process.execPath, [path.join(__dirname, 'session-paths.cjs')], childEnv)
     run(process.execPath, [path.join(__dirname, 'large-layout.cjs')], childEnv)

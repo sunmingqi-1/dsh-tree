@@ -20,6 +20,7 @@ import {
   Plus,
   Ellipsis,
   GripHorizontal,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import {
@@ -97,9 +98,36 @@ const Body = React.memo(function Body({ n, text }: { n: Turn; text: string }) {
 const Answer = React.memo(function Answer({ study, n }) {
   const source = study.answerSource(n.id)
   const text = useSyncExternalStore(source.subscribe, source.getSnapshot)
-  return <NativeTurnSeat study={study} node={n}><Body n={n} text={text || n.error || study.issues.get(n.id) ||
-    (study.answers.has(n.id) && n.status === 'complete' ? '本轮没有文本回复' : states[n.status])} /></NativeTurnSeat>
+  return <>
+    <NativeTurnSeat study={study} node={n}><Body n={n} text={text || n.error || study.issues.get(n.id) ||
+      (study.answers.has(n.id) && n.status === 'complete' ? '本轮没有文本回复' : states[n.status])} /></NativeTurnSeat>
+    {n.promptRecorded && n.status === 'failed' && n.endSeq != null && <RetryAnswer key={n.endSeq} study={study} node={n} />}
+  </>
 })
+function RetryAnswer({ study, node }) {
+  const submitting = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const retry = async event => {
+    event.stopPropagation()
+    if (submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await study.call('retryTurn', { request: { sessionId: node.sessionId, id: node.id, endSeq: node.endSeq } })
+    } catch (error) {
+      setError(error.message)
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+  return <div className="st-retry-answer nodrag nopan">
+    <button type="button" onClick={retry} disabled={busy}><RotateCcw size={14} aria-hidden />{busy ? '正在重试…' : '重试'}</button>
+    {error && <span role="alert">{error}</span>}
+  </div>
+}
 function Composer({ id }) {
   const ui = useContext(UI)
   const node: CanvasNode = ui.byId.get(id)

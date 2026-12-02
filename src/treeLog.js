@@ -95,7 +95,9 @@ export class TreeLog {
       if (admitted) return this.addQuestion(admitted)
       if (!data.requestId && parent && typeof data.parentSeq === 'number') {
         const latest = this.nodes.get(parent.id)
-        const next = { turn: data.turn, startSeq: seq }
+        const previousTurn = parent.activeTurns?.at(-1) ?? parent.turn
+        const retry = this.queued[0]?.source?.kind === 'retry'
+        const next = { turn: data.turn, startSeq: seq, ...(retry && { retryOf: previousTurn }) }
         this.current = { ...latest, status: 'sending', error: null, endSeq: null,
           activeTurns: [...(parent.activeTurns || [parent.turn]), next.turn],
           continuations: [...(latest.continuations || []), next] }
@@ -104,8 +106,12 @@ export class TreeLog {
       }
     } else if (type === 'user/message' && this.opening) {
       const added = this.current ? undefined : this.addQuestion(data)
-      if (this.rootMessageSeq === null && this.current?.id === this.rootId &&
-        data.source?.kind === 'user' && data.source.rpcId === this.current.requestId) this.rootMessageSeq = seq
+      if (this.current && data.source?.kind === 'user' && data.source.rpcId === this.current.requestId) {
+        if (this.rootMessageSeq === null && this.current.id === this.rootId) this.rootMessageSeq = seq
+        this.current = { ...this.current, promptRecorded: true }
+        this.nodes.set(this.current.id, this.current)
+        return added ? this.current : undefined
+      }
       return added
     } else if (type === 'compaction/start' && data.turn === null && !this.opening) {
       this.idleCompaction = data.compactionId

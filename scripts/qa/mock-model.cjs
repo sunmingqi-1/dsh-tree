@@ -27,6 +27,10 @@ http
           JSON.stringify(b.tools || []),
         )
       fs.appendFileSync(path.join(output, naming ? 'title-requests.jsonl' : 'native-requests.jsonl'), JSON.stringify(messages) + '\n')
+      if (!naming && all.includes('QA_RETRY_FAILURE') && !fs.existsSync(path.join(output, 'retry-ready'))) {
+        req.socket.destroy()
+        return
+      }
       const msg = {
         id: 'native_' + Date.now(),
         type: 'message',
