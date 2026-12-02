@@ -20,7 +20,7 @@ export function NodeMarkPicker({ mark, onChange }: {
   return <div className="st-mark-picker nodrag nopan" onClick={event => event.stopPropagation()}>
     <button ref={button} type="button" popovertarget={id} className="st-mark-trigger" onClick={() => setShowChoices(true)}
       aria-label={'节点颜色 · ' + (selected?.label || '未标记')} title="标记节点颜色">
-      {selected ? <i style={{ background: selected.color }} /> : <Palette size={14} />}
+      {selected ? <i style={{ background: selected.color }} /> : <Palette size={14} aria-hidden />}颜色
     </button>
     <div ref={panel} id={id} popover="auto" className="st-mark-palette nowheel" role="group" aria-label="选择节点颜色"
       onToggle={event => setShowChoices(event.currentTarget.matches(':popover-open'))}>

@@ -29,15 +29,15 @@ const colors = HighlightStyle.define([
   { tag: [tags.heading, tags.strong], fontWeight: 'bold' },
   { tag: tags.emphasis, fontStyle: 'italic' },
 ])
-function syntax(node: Material) {
+function syntax(node: Pick<Material, 'kind' | 'language'>) {
   if (node.kind === 'markdown') return markdown()
   const mode = modes[node.language || '']
   return mode ? StreamLanguage.define(mode) : []
 }
 
-export function SourceEditor({ node, wrap, onChange, onCommit, autoFocus }: {
-  node: Material; wrap: boolean; autoFocus: boolean
-  onChange: (text: string) => void; onCommit: () => void
+export function SourceEditor({ node, wrap, onChange, onCommit, autoFocus, maxLength = 64000 }: {
+  node: Pick<Material, 'id' | 'content' | 'kind' | 'language'>; wrap: boolean; autoFocus: boolean
+  onChange: (text: string) => void; onCommit: () => void; maxLength?: number
 }) {
   const host = useRef<HTMLDivElement>(null), editor = useRef<EditorView>(null)
   const callbacks = useRef({ onChange, onCommit })
@@ -50,7 +50,7 @@ export function SourceEditor({ node, wrap, onChange, onCommit, autoFocus }: {
       syntaxHighlighting(colors), language.of(syntax(node)), wrapping.of(wrap ? EditorView.lineWrapping : []),
       EditorView.contentAttributes.of({ 'aria-label': node.kind === 'code' ? '代码编辑器' : 'Markdown 编辑器',
         'aria-multiline': 'true', 'data-answer': node.id, spellcheck: 'false' }),
-      EditorState.transactionFilter.of(tr => tr.docChanged && tr.newDoc.length > 64000 ? [] : tr),
+      EditorState.transactionFilter.of(tr => tr.docChanged && tr.newDoc.length > maxLength ? [] : tr),
       EditorView.updateListener.of(update => {
         if (update.docChanged && !update.transactions.some(tr => tr.annotation(Transaction.remote)))
           callbacks.current.onChange(update.state.doc.toString())
@@ -59,7 +59,7 @@ export function SourceEditor({ node, wrap, onChange, onCommit, autoFocus }: {
     ] })
     editor.current = view
     return () => { callbacks.current.onCommit(); view.destroy(); editor.current = null }
-  }, [node.id])
+  }, [node.id, maxLength])
   useLayoutEffect(() => {
     const view = editor.current
     if (view.state.doc.toString() !== node.content)

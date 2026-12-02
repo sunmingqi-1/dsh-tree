@@ -40,8 +40,19 @@ async function main() {
   }
   async function pick(text) {
     await clearSelection()
-    await page.getByRole('button', { name: text, exact: true }).and(page.locator('.st-tree-title')).click()
+    await page.locator('.st-tree-title').and(page.getByTitle(text, { exact: true })).click()
     await active(text)
+  }
+  async function exportMarkdown(scope, mode) {
+    await page.getByLabel('学习树操作', { exact: true }).click()
+    await page.getByRole('button', { name: scope, exact: true }).click()
+    const options = page.getByRole('dialog', { name: scope, exact: true })
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      options.getByRole('button', { name: mode, exact: true }).click(),
+    ])
+    assert.ok(download.suggestedFilename().endsWith('.md'))
+    return fs.readFileSync(await download.path(), 'utf8')
   }
   async function create(kind, name, content, language) {
     const add = page.getByRole('toolbar', { name: '画布工具' }).getByRole('button', { name: '添加卡片' })
@@ -178,6 +189,7 @@ async function main() {
     assert.equal(await contentInput.innerText(), '第三段是')
     assert.equal(await dialog.count(), 0)
     await active('第三段是')
+    await card.locator('.st-inlet[data-inlet="quote"]').waitFor({ state: 'attached' })
     await card.getByRole('button', { name: '定位引用原文：第三段是' }).click()
     await active(root)
     const snippet = '#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "study tree" << endl;\n    return 0;\n}'
@@ -269,6 +281,185 @@ async function main() {
     await pick('代码片段')
     assert.equal((await contentInput.innerText()).trim(), '粘贴或输入代码…')
     assert.deepEqual(await card.evaluate(el => ({ width: el.offsetWidth, height: el.offsetHeight })), resized)
+    const tools = card.getByRole('toolbar', { name: '卡片操作' })
+    const deleteCard = label => tools.getByRole('button', { name: label, exact: true }).click()
+    await card.locator('.st-outlet[data-outlet="quote"]').click()
+    await deleteCard('删除此分支')
+    const confirmation = page.locator('.st-delete-dialog')
+    await confirmation.getByText(/2 个后代节点/).waitFor()
+    await confirmation.getByRole('button', { name: '取消' }).click()
+    await deleteCard('删除此分支')
+    await confirmation.getByRole('button', { name: '确认删除' }).click()
+    await active(root)
+    await page.locator('.st-delete-notice').getByRole('button', { name: '撤销' }).click()
+    await active('代码片段')
+    await pick('第三段是')
+    await deleteCard('删除卡片')
+    await active(root)
+    await deleteCard('删除整棵学习树')
+    await confirmation.getByRole('button', { name: '确认删除' }).click()
+    await page.locator('[data-row-key="session:' + sessionId + '"]').waitFor({ state: 'detached' })
+    await page.locator('.st-delete-notice').getByRole('button', { name: '撤销' }).click()
+    await active(root)
+    assert.equal(await page.locator('.st-tree-title[title="第三段是"]').count(), 0)
+    const tabs = card.getByRole('group', { name: '卡片视图' })
+    await tabs.getByRole('button', { name: '笔记', exact: true }).click()
+    assert.equal(await card.locator('.st-body > .st-question').textContent(), root)
+    assert.equal(await card.locator('.st-note-start,.st-note-tools').count(), 0)
+    assert.ok((await contentInput.innerText()).includes('第三段是最终结果'))
+    await typeSource(Array.from({ length: 140 }, (_, i) => '笔记第 ' + (i + 1) + ' 行').join('\n'))
+    await contentInput.press('Control+Home')
+    const body = card.locator('.st-body')
+    const point = await body.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    })
+    assert.ok(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.cm-content') != null, point))
+    const zoom = await page.locator('.st-zoom-value').textContent()
+    await page.mouse.move(point.x, point.y)
+    const beforeWheel = await body.evaluate(el => el.scrollTop)
+    await page.mouse.wheel(0, 480)
+    await page.waitForFunction(top => document.querySelector('.st-card.active .st-body').scrollTop > top + 100, beforeWheel, { timeout: 3000 })
+    const afterWheel = await body.evaluate(el => el.scrollTop)
+    await page.mouse.wheel(0, -480)
+    await page.waitForFunction(top => document.querySelector('.st-card.active .st-body').scrollTop < top - 100, afterWheel, { timeout: 3000 })
+    assert.equal(await page.locator('.st-zoom-value').textContent(), zoom)
+    await typeSource('')
+    await tabs.getByRole('button', { name: '原文' }).click()
+    await tabs.getByRole('button', { name: '笔记', exact: true }).click()
+    assert.ok(!(await contentInput.innerText()).includes('第三段是最终结果'), '清空的笔记须保持空白')
+    await card.getByRole('button', { name: '预览' }).click()
+    await card.getByRole('button', { name: '编辑', exact: true }).click({ timeout: 3000 })
+    await contentInput.waitFor()
+    const personal = 'PRIVATE_NOTE_' + Date.now(), quoted = 'QUOTE_FROM_NOTE'
+    await typeSource('# 我的笔记\n\n' + personal + '\n\n' + quoted + '\n\n> 引用 `片段`\n\n```ts\nconst value = 1\n```')
+    await card.getByRole('button', { name: '预览' }).click()
+    await card.getByRole('heading', { name: '我的笔记' }).waitFor()
+    // Some DSH themes paint the wrapper behind a transparent code block.
+    function surfaceColor(el) {
+      for (let layer = el; layer; layer = layer.parentElement) {
+        const fill = getComputedStyle(layer).backgroundColor
+        if (fill !== 'rgba(0, 0, 0, 0)') {
+          const context = document.createElement('canvas').getContext('2d')
+          context.fillStyle = fill
+          context.fillRect(0, 0, 1, 1)
+          return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3).join(',')
+        }
+      }
+    }
+    const noteColors = () => Promise.all(['blockquote', 'blockquote code', '[data-code-block-content] pre']
+      .map(selector => card.locator('[data-note-source]').locator(selector).evaluate(surfaceColor)))
+    const unmarked = await noteColors()
+    assert.ok(unmarked.every(color => color !== undefined))
+    const composer = card.locator('[data-composer-card]')
+    const composerRGB = async () => (await composer.evaluate(surfaceColor)).split(',').map(Number)
+    assert.deepEqual(await composerRGB(), [255, 255, 255], '白卡的追问框应使用原生白底')
+    await editor.click()
+    assert.deepEqual(await composerRGB(), [255, 255, 255], '展开追问框也应保留白底')
+    async function mark(label, key) {
+      await card.getByRole('button', { name: /^节点颜色/ }).click()
+      await card.getByRole('button', { name: label, exact: true }).click()
+      await page.locator('.st-card.active[data-mark="' + key + '"]').waitFor()
+    }
+    await mark('翡翠绿', 'jade')
+    const jade = await noteColors()
+    const jadeInput = await composerRGB()
+    assert.ok(jadeInput[1] - jadeInput[0] > 20, '绿色卡片的追问框应有清晰的绿色调')
+    await editor.click()
+    assert.deepEqual(await composerRGB(), jadeInput)
+    await mark('紫藤', 'violet')
+    const violet = await noteColors()
+    for (const [index, color] of jade.entries()) {
+      assert.notEqual(color, unmarked[index])
+      assert.notEqual(color, violet[index])
+    }
+    assert.ok(await card.evaluate(el => getComputedStyle(el).backgroundColor !== getComputedStyle(el.querySelector('[data-composer-card]')).backgroundColor))
+    await card.getByRole('button', { name: /^节点颜色/ }).click()
+    await card.getByRole('button', { name: '清除颜色' }).click()
+    await page.locator('.st-card.active:not([data-mark])').waitFor()
+    assert.deepEqual(await noteColors(), unmarked)
+    for (const scheme of ['dark', 'light']) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await page.waitForFunction(dark => document.body.hasAttribute('data-ds-dark-theme') === dark, scheme === 'dark')
+      const background = await card.evaluate(surfaceColor)
+      if (scheme === 'light') assert.equal(await composer.evaluate(surfaceColor), background)
+      for (const color of await noteColors()) assert.notEqual(color, background)
+    }
+    await card.getByRole('button', { name: '编辑', exact: true }).click()
+    assert.ok((await contentInput.innerText()).includes(personal))
+    await card.getByRole('button', { name: '预览' }).click()
+    await tabs.getByRole('button', { name: '原文' }).click()
+    await answer.waitFor()
+    const nativeCode = card.locator('.st-turn-flow [data-code-block-content] pre').first()
+    assert.equal(await nativeCode.evaluate(surfaceColor), unmarked[2])
+    const plain = '笔记视图普通追问 ' + Date.now() + ' QA_LAYOUT_SCALE'
+    await editor.fill(plain)
+    await editor.press('Enter')
+    await active(plain)
+    await editor.waitFor()
+    await pick(root)
+    await tabs.getByRole('button', { name: '笔记', exact: true }).click()
+    await page.reload()
+    await pick(root)
+    await highlight(card.getByText(quoted, { exact: true }), 0, quoted.length)
+    await toolbar.getByRole('button', { name: '在分支中提问' }).click()
+    const noteQuestion = '笔记引用追问 ' + Date.now() + ' QA_LAYOUT_SCALE'
+    await quoteEditor.fill('> ' + quoted + '\n\n' + noteQuestion)
+    await quoteEditor.press('Enter')
+    await active(noteQuestion)
+    await editor.waitFor()
+    await card.locator('.st-inlet[data-inlet="quote"]').waitFor({ state: 'attached' })
+    await pick(root)
+    await card.getByRole('button', { name: '编辑', exact: true }).click()
+    await typeSource('更新后的私人笔记')
+    await card.getByRole('button', { name: '预览' }).click()
+    await pick(noteQuestion)
+    await card.getByRole('button', { name: '定位引用原文：' + quoted }).click()
+    await dialog.getByText(/引用时的笔记/).waitFor()
+    assert.ok((await dialog.innerText()).includes(personal))
+    assert.ok(!(await dialog.innerText()).includes('更新后的私人笔记'))
+    const sent = fs.readFileSync(path.join(process.env.DSH_QA_OUTPUT, 'native-requests.jsonl'), 'utf8').split('\n')
+    const ordinaryRequest = sent.find(line => line.includes(plain)), quoteRequest = sent.find(line => line.includes(noteQuestion))
+    assert.ok(ordinaryRequest && !ordinaryRequest.includes(personal) && !ordinaryRequest.includes(quoted))
+    assert.ok(quoteRequest?.includes(quoted) && !quoteRequest.includes(personal))
+    await dialog.getByRole('button', { name: '关闭资料' }).click()
+    await pick(root)
+    await card.getByRole('button', { name: '编辑', exact: true }).click()
+    const latestNote = '导出前刚刚修改的笔记_' + Date.now()
+    await typeSource(latestNote)
+    const justEdited = await exportMarkdown('导出当前路径', '我的笔记')
+    assert.ok(justEdited.includes(latestNote) && !justEdited.includes('更新后的私人笔记'))
+
+    // Reopen a branch from the workspace, then export without waiting for card bodies to mount.
+    await page.reload()
+    const leaf = branch + ' QA_LAYOUT_SCALE'
+    await pick(leaf)
+    const finalText = '第三段是最终结果。本轮结束后才显示继续提问输入框。'
+    for (const scope of ['导出整棵树', '导出当前路径']) {
+      for (const mode of ['原文和笔记', '我的笔记', '原文']) {
+        const markdown = await exportMarkdown(scope, mode)
+        const sections = new Map(markdown.split(/^## /m).slice(1).map(section => {
+          const newline = section.indexOf('\n')
+          return [section.slice(0, newline), section.slice(newline + 1)]
+        }))
+        const rootText = sections.get(root)
+        assert.ok(rootText, scope + '应含根节点')
+        assert.equal(rootText.includes(latestNote), mode !== '原文')
+        assert.equal(rootText.includes(finalText), mode !== '我的笔记')
+        assert.equal(sections.get(leaf)?.split(finalText).length, 2, '没有笔记的问答应只导出一次原文')
+        assert.equal(sections.get('复习笔记')?.split(newText).length, 2, '资料卡应只保留一份当前内容')
+        if (scope === '导出当前路径') {
+          assert.deepEqual([...sections.keys()], [root, '复习笔记', leaf])
+        } else {
+          assert.ok(sections.get(sibling + ' QA_LAYOUT_SCALE')?.includes(finalText))
+          assert.ok(sections.get(noteQuestion)?.includes(finalText))
+          assert.ok(sections.has('代码片段'))
+          assert.ok(!sections.has('第三段是'), '已删除卡片不应出现在整树导出中')
+        }
+      }
+    }
+    console.log('Markdown 实际下载通过：当前路径和整树的三种内容、笔记回退、刚编辑的笔记以及重开后立即导出。')
+    assert.deepEqual(sessionFiles(), originalFiles)
     assert.deepEqual(errors, [])
     console.log('常驻编辑器、预览、悬浮追问、手动尺寸、划词分支和历史恢复均通过。')
   } catch (error) {

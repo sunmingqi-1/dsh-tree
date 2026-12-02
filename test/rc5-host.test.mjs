@@ -143,6 +143,8 @@ test('准备请求沿用当前调用者的原生发言权限，拒绝时不会�
   const principal = { kind: 'viewer', id: 'reader' }
   const remote = ctx.extend({ invocation: { peer: { principal }, request: { namespace: 'studyTree', method: 'preparePrompt' } } }).get('studyTree')
   await assert.rejects(remote.preparePrompt(request), { code: 'remote-access/denied' })
+  const deletion = { sessionId: session.id, id: request.metadata.studyTree.id, deleted: true, count: 1, expectedSeq: null }
+  await assert.rejects(remote.setBranchDeleted(deletion), { code: 'remote-access/denied' })
   assert.equal(reached, 0)
   assert.deepEqual(last.resources, [{ kind: 'session', id: 'locked' }])
   assert.equal(last.action, 'session/prompt')
@@ -154,8 +156,23 @@ test('准备请求沿用当前调用者的原生发言权限，拒绝时不会�
   revokeOnResolve = false
   await remote.preparePrompt(request)
   assert.equal(session.isTree, undefined)
-  assert.equal(routeTreeInput(session, message('A', request.requestId)).turnParent.requestId, request.requestId)
+  const input = message('A', request.requestId)
+  const parent = routeTreeInput(session, input).turnParent
+  assert.equal(parent.requestId, request.requestId)
   assert.equal(session.isTree, true)
+  session.append('turn/start', { turn: 1, ...parent })
+  session.append('user/message', input, { surfaceOp: 'append' })
+  await assert.rejects(remote.setBranchDeleted(deletion), /正在生成/)
+  const boundary = end(session, 1)
+  await assert.rejects(remote.setBranchDeleted({ ...deletion, count: 2 }), /节点数已变化/)
+  const mark = await remote.setBranchDeleted(deletion)
+  assert.equal(mark.deleted, true)
+  assert.deepEqual(await remote.setBranchDeleted(deletion), mark)
+  await assert.rejects(remote.preparePrompt({ ...request, requestId: 'follow', parentSeq: boundary }), /分支已删除/)
+  await assert.rejects(remote.setBranchDeleted({ ...deletion, deleted: false }), /已在其他窗口更新/)
+  const restored = await remote.setBranchDeleted({ ...deletion, deleted: false, expectedSeq: mark.seq })
+  assert.equal(restored.deleted, false)
+  assert.deepEqual(textOf(session), ['A'])
 })
 
 test('取消准备或准备后重启不会把无关的普通消息声明为学习树根节点', async () => {

@@ -4,6 +4,7 @@ export interface Anchor {
   prefix: string
   suffix: string
   revision?: number
+  noteRevision?: number
 }
 export function isUserPrompt(event) {
   const source = event.data?.source
@@ -38,7 +39,8 @@ export interface Turn extends CardNode {
   turn?: number
   activeTurns?: number[]
   parentTurns?: number[]
-  continuations?: { turn: number; startSeq: number }[]
+  continuations?: { turn: number; startSeq: number; retryOf?: number }[]
+  promptRecorded?: boolean
   startSeq?: number
   boundarySeq?: number | null
   versionOf?: string
@@ -163,9 +165,8 @@ export function readTurn(entries, requestId: string | undefined, startSeq?: numb
       state.blocks.delete(index)
     }
   }
-  const answer = [...steps.values()]
+  const answers = [...steps.values()]
     .map(state => [...state.blocks].sort(([a], [b]) => a - b).map(([, text]) => text).join(''))
     .filter(Boolean)
-    .join('\n\n')
-  return { answer, endSeq, reason }
+  return { answer: answers.join('\n\n'), finalAnswer: answers.at(-1) ?? '', endSeq, reason }
 }

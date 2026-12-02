@@ -38,7 +38,7 @@ export class NativeDrafts {
       failed(origin?.logged ? '请等待来源回答结束' : '该分支的原生会话不可用')
       return () => {}
     }
-    const key = JSON.stringify([parent.id, kind, anchor?.start, anchor?.text, ...(anchor?.revision ? [anchor.revision] : [])])
+    const key = JSON.stringify([parent.id, kind, anchor?.start, anchor?.text, ...(anchor?.revision ? [anchor.revision] : []), ...(anchor?.noteRevision ? ['note', anchor.noteRevision] : [])])
     const ref = this.study.ctx.sessions.retain(parent.sessionId, { source: 'studyTree.input' })
     let alive = true, released = false, off = () => {}, unbind = () => {}, input, editor
     const release = () => {

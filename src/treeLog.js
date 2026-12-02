@@ -1,13 +1,38 @@
 import { MATERIAL_RECORD, materialContext } from './material.js'
 
+export const NOTE_RECORD = 'plugin:study-tree/note'
+export const VISIBILITY_RECORD = 'plugin:study-tree/visibility'
+
+// Walk by parent ID so collapsed branches and material cards count as well.
+export function branchIds(rows, roots) {
+  const children = new Map()
+  for (const row of rows) {
+    if (!children.has(row.parentId)) children.set(row.parentId, [])
+    children.get(row.parentId).push(row.id)
+  }
+  const found = new Set(), pending = [...roots]
+  while (pending.length) {
+    const id = pending.pop()
+    if (found.has(id)) continue
+    found.add(id)
+    for (const child of children.get(id) || []) pending.push(child)
+  }
+  return found
+}
+
 /** Fold the durable tree log once in global sequence order. */
 export class TreeLog {
   nodes = new Map()
+  visibility = new Map()
   materials = new Map()
+  notes = new Map()
   boundaries = new Map()
   nextSeq = 0
   marked = false
   rootId = null
+  rootMessageSeq = null
+  firstPromptTitle = undefined
+  routesByTurn = new Map()
   opening = null
   current = null
   lastClosed = null
@@ -22,32 +47,72 @@ export class TreeLog {
     this.nextSeq = seq + 1
     if (type === 'session/tree' || (type === 'plugin:study-tree/tree' && event.ignorable === true)) this.marked = true
     if (!this.marked) return
+    if (type === 'session/title') {
+      // An all-prompts provider can retitle the native session after a branch.
+      // Only a title attributed to the first question names the entire tree.
+      if (data.source?.kind === 'user' ||
+        (data.source?.kind === 'provider' && this.rootMessageSeq !== null &&
+          data.messageSeqs?.length === 1 && data.messageSeqs[0] === this.rootMessageSeq)) {
+        this.firstPromptTitle = data.title
+      }
+      return
+    } else if (type === 'request/header' && this.opening) {
+      const { provider, model } = data.header.config
+      this.routesByTurn.set(this.opening.data.turn, { provider, model })
+      return
+    } else if (type === NOTE_RECORD && event.ignorable === true) {
+      const node = this.nodes.get(data.id)
+      if (!node || node.kind) return
+      let versions = this.notes.get(data.id)
+      if (!versions) this.notes.set(data.id, versions = new Map())
+      versions.set(data.revision, data)
+      return
+    }
+    if (type === VISIBILITY_RECORD && event.ignorable === true) {
+      if (this.nodes.has(data.id) && typeof data.deleted === 'boolean')
+        this.visibility.set(data.id, { deleted: data.deleted, seq })
+      return
+    }
     if (type === MATERIAL_RECORD && event.ignorable === true) {
       let versions = this.materials.get(data.id)
       if (!versions) this.materials.set(data.id, versions = new Map())
       versions.set(data.revision, data)
-      this.nodes.set(data.id, data)
-      return data
+      // Early material records labeled all edges as card follow-ups, even
+      // when the card carried a selection anchor. Keep historical versions intact.
+      const material = data.anchor && data.branchKind !== 'quote' ? { ...data, branchKind: 'quote' } : data
+      this.nodes.set(data.id, material)
+      return material
     } else if (type === 'agent/inbox/spliced' && data.target === 'next-turn') {
       this.queued.splice(data.start, data.removedCount || 0, ...data.inserted)
     } else if (type === 'turn/start') {
       this.idleCompaction = null
       this.opening = event
       this.current = null
+      const parent = data.parentSeq === undefined ? this.lastClosed : this.boundaries.get(data.parentSeq)
+      const inheritedRoute = this.routesByTurn.get(parent?.activeTurns?.at(-1) ?? parent?.turn)
+      if (inheritedRoute) this.routesByTurn.set(data.turn, inheritedRoute)
       const admitted = this.queued.find(item => data.requestId && item.source?.rpcId === data.requestId)
       if (admitted) return this.addQuestion(admitted)
-      const parent = this.boundaries.get(data.parentSeq)
       if (!data.requestId && parent && typeof data.parentSeq === 'number') {
         const latest = this.nodes.get(parent.id)
-        const next = { turn: data.turn, startSeq: seq }
+        const previousTurn = parent.activeTurns?.at(-1) ?? parent.turn
+        const retry = this.queued[0]?.source?.kind === 'retry'
+        const next = { turn: data.turn, startSeq: seq, ...(retry && { retryOf: previousTurn }) }
         this.current = { ...latest, status: 'sending', error: null, endSeq: null,
           activeTurns: [...(parent.activeTurns || [parent.turn]), next.turn],
           continuations: [...(latest.continuations || []), next] }
         this.nodes.set(parent.id, this.current)
         return this.current
       }
-    } else if (type === 'user/message' && this.opening && !this.current) {
-      return this.addQuestion(data)
+    } else if (type === 'user/message' && this.opening) {
+      const added = this.current ? undefined : this.addQuestion(data)
+      if (this.current && data.source?.kind === 'user' && data.source.rpcId === this.current.requestId) {
+        if (this.rootMessageSeq === null && this.current.id === this.rootId) this.rootMessageSeq = seq
+        this.current = { ...this.current, promptRecorded: true }
+        this.nodes.set(this.current.id, this.current)
+        return added ? this.current : undefined
+      }
+      return added
     } else if (type === 'compaction/start' && data.turn === null && !this.opening) {
       this.idleCompaction = data.compactionId
     } else if (type === 'session/end-seed') {
@@ -83,6 +148,13 @@ export class TreeLog {
       this.current = null
       return node
     }
+  }
+
+  titleRouteFor(node) { return this.routesByTurn.get(node.turn) }
+
+  hiddenIds() {
+    const roots = [...this.visibility].filter(([, state]) => state.deleted).map(([id]) => id)
+    return roots.length ? branchIds(this.nodes.values(), roots) : new Set()
   }
 
   material(ref) { return ref && this.materials.get(ref.id)?.get(ref.revision) }

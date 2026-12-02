@@ -1,11 +1,38 @@
-import { TreeLog, quoteText } from '../treeLog.js'
+import { TreeLog, quoteText, VISIBILITY_RECORD, NOTE_RECORD, branchIds } from '../treeLog.js'
 import { isQuoteBranch, nearestTurn, readTurn, type CanvasNode, type Material, type MaterialRef, type Turn, type Anchor } from './tree'
 import { NativeDrafts } from './nativeDrafts'
 import { MaterialDrafts } from './materialDrafts'
 import { markdownCardTitle } from '../material.js'
 import { NativeTurns, NativeInteractions } from './nativeState'
 import { bindBranchInput, sendBranchPrompt } from './branchPrompt'
+import { exportNodes, loadExportAnswers, type ExportCard } from './exportContent'
+import type { ExportMode, ExportScope } from './exportMarkdown'
+export interface CardNote { id: string; sessionId: string; revision: number; content: string }
 export class Study {
+  notes = new Map<string, CardNote>()
+  finalAnswers = new Map<string, string>()
+  noteDrafts = new MaterialDrafts<CardNote>(async note => {
+    const saved = await this.call('saveNote', { request: note })
+    this.acceptNote(saved)
+    this.emit()
+    return saved
+  }, error => { this.error = error.message; this.emit() })
+  noteFor(node): CardNote {
+    return this.notes.get(node.id) ?? { id: node.id, sessionId: node.sessionId, revision: 0, content: this.finalAnswers.get(node.id) ?? '' }
+  }
+  snapshotNote(node) {
+    const note = this.noteDrafts.read(this.noteFor(node))
+    // An untouched note shares the final answer until a quote needs a stable revision.
+    if (!note.revision) this.noteDrafts.edit(note, { content: note.content })
+    return this.noteDrafts.flush(note)
+  }
+  private acceptNote(note: CardNote) {
+    if (note && note.revision > (this.notes.get(note.id)?.revision ?? 0)) {
+      this.notes.set(note.id, note)
+      return true
+    }
+    return false
+  }
   materialDrafts = new MaterialDrafts(node => this.saveMaterial(node.kind === 'markdown'
     ? { ...node, question: markdownCardTitle(node.content) } : node), error => {
     this.error = error.message
@@ -44,7 +71,86 @@ export class Study {
   navigation: { id: string | null; revision: number } | null = null
   workspaceId: string | undefined
   turnNumbers = new Map<string, number>()
+  private allNodes: CanvasNode[] = []
+  private visibility = new Map<string, { deleted: boolean; seq: number }>()
   nodes: CanvasNode[] = []
+  deletedSessions: string[] = []
+  private generatedTitles = new Map<string, string>()
+  private titleCandidates = new Map<'canvas' | Element, CanvasNode[]>()
+  private titleAttempts = new Set<string>()
+  private naming = false
+
+  titleFor(node?: CanvasNode) {
+    return node ? node.title || this.generatedTitles.get(node.id) || node.question : ''
+  }
+
+  needsTitle(node: CanvasNode) {
+    return !node.kind && node.status !== 'preparing' && node.status !== 'sending'
+      && !!node.sessionId && !node.title && !this.generatedTitles.has(node.id)
+  }
+
+  scheduleTitles(candidates: CanvasNode[], source: 'canvas' | Element = 'canvas') {
+    this.titleCandidates.set(source, candidates.slice().reverse())
+    if (!this.naming) void this.generateTitles()
+  }
+
+  stopTitles(source: 'canvas' | Element = 'canvas') {
+    this.titleCandidates.delete(source)
+    if (source === 'canvas') this.titleAttempts.clear()
+  }
+
+  private async generateTitles() {
+    this.naming = true
+    try {
+      while (!this.closing && this.titleCandidates.size) {
+        const source = this.titleCandidates.has('canvas') ? 'canvas' : this.titleCandidates.keys().next().value!
+        const group = this.titleCandidates.get(source)!
+        const node = group.pop()
+        if (!group.length) this.titleCandidates.delete(source)
+        if (!node || !this.needsTitle(node) || this.titleAttempts.has(node.id)) continue
+        this.titleAttempts.add(node.id)
+        try {
+          const { generatedTitle } = await this.call('generateTitle', { request: { sessionId: node.sessionId, id: node.id } })
+          if (generatedTitle && !this.closing && !this.generatedTitles.has(node.id)) {
+            this.generatedTitles.set(node.id, generatedTitle)
+            this.emit()
+          }
+        } catch {
+          // Keep the question readable offline. Reopening the tree can retry.
+        }
+      }
+    } finally { this.naming = false }
+  }
+
+  private updateNodes(rows: CanvasNode[]) {
+    this.allNodes = rows
+    const roots = [...this.visibility].filter(([, mark]) => mark.deleted).map(([id]) => id)
+    const hidden = roots.length && branchIds(rows, roots)
+    this.nodes = hidden ? rows.filter(row => !hidden.has(row.id)) : rows
+    this.deletedSessions = rows.filter(row => !row.parentId && hidden && hidden.has(row.id)).map(row => row.sessionId!)
+  }
+
+  private applyVisibility(id, state) {
+    if (!state || (this.visibility.get(id)?.seq ?? -1) >= state.seq) return false
+    this.visibility.set(id, state)
+    return true
+  }
+
+  async setBranchDeleted(node, deleted: boolean, count: number, expectedSeq = this.visibility.get(node.id)?.seq ?? null) {
+    if (deleted) {
+      const affected = branchIds(this.nodes, [node.id])
+      for (const row of this.nodes) {
+        if (!affected.has(row.id)) continue
+        if (row.kind) await this.materialDrafts.flush(row)
+        else await this.noteDrafts.flush(this.noteFor(row))
+      }
+    }
+    const state = await this.call('setBranchDeleted', { request: { sessionId: node.sessionId, id: node.id, deleted, count, expectedSeq } })
+    this.applyVisibility(node.id, state)
+    this.updateNodes(this.allNodes)
+    this.emit()
+    return state.seq
+  }
   answers = new Map<string, string>()
   private turnAnswers = new Map<string, Map<number, string>>()
   answerFor(node: Turn) {
@@ -154,13 +260,25 @@ export class Study {
         let first = entries.length
         while (first && entries[first - 1].event.seq >= log.nextSeq) first--
         const changes = new Map()
+        const previousTitle = log.firstPromptTitle
+        let visibilityChanged = false, notesChanged = false
         for (let i = first; i < entries.length; i++) {
           if (entries[i].type === 'transient') continue
           const row = log.append(entries[i].event)
           if (row) changes.set(row.id, row)
+          if (entries[i].event.type === NOTE_RECORD) {
+            const { id, revision } = entries[i].event.data
+            if (this.acceptNote(log.notes.get(id)?.get(revision))) notesChanged = true
+          }
+          if (entries[i].event.type === VISIBILITY_RECORD) {
+            const id = entries[i].event.data.id
+            if (this.applyVisibility(id, log.visibility.get(id))) visibilityChanged = true
+          }
         }
-        if (!changes.size) return
-        const merged = new Map(this.nodes.map(row => [row.id, row]))
+        const titleChanged = log.rootId && log.firstPromptTitle && log.firstPromptTitle !== previousTitle
+        if (titleChanged) this.generatedTitles.set(log.rootId, log.firstPromptTitle)
+        if (!changes.size && !visibilityChanged) { if (notesChanged || titleChanged) this.emit(); return }
+        const merged = new Map(this.allNodes.map(row => [row.id, row]))
         for (const row of changes.values()) {
           const old = merged.get(row.id)
           if (row.kind) {
@@ -172,7 +290,7 @@ export class Study {
           merged.set(row.id, { ...old, ...row, revision: old?.revision || 0 })
           this.turnNumbers.set(row.id, row.turn)
         }
-        this.nodes = [...merged.values()]
+        this.updateNodes([...merged.values()])
         for (const row of changes.values()) {
           const intent = this.sent.get(row.id)
           if (!intent || row.requestId !== intent.requestId) continue
@@ -233,8 +351,11 @@ export class Study {
   }
   private async load() {
     const [rows] = await Promise.all([this.call('list'), this.ctx.sessions.refresh()])
-    const revisions = new Map(this.nodes.map((n) => [n.id, n]))
+    const revisions = new Map(this.allNodes.map((n) => [n.id, n]))
     for (const row of rows) {
+      if (row.generatedTitle) this.generatedTitles.set(row.id, row.generatedTitle)
+      this.applyVisibility(row.id, row.visibility)
+      this.acceptNote(row.note)
       const previous = revisions.get(row.id)
       if (row.logged) {
         this.turnNumbers.set(row.id, row.turn)
@@ -244,17 +365,17 @@ export class Study {
         revisions.set(row.id, { ...turn, revision: annotation.revision, title: annotation.title, mark: annotation.mark })
       } else if ((previous?.revision ?? -1) < row.revision) revisions.set(row.id, row)
     }
-    this.nodes = Array.from(revisions.values())
+    this.updateNodes(Array.from(revisions.values()))
     this.issues.clear()
     this.loaded = true
     this.error = ''
     this.emit()
   }
   merge(node: CanvasNode) {
-    const prev = this.nodes.find((n) => n.id === node.id)
-    if (!prev) this.nodes = [...this.nodes, node]
+    const prev = this.allNodes.find((n) => n.id === node.id)
+    if (!prev) this.updateNodes([...this.allNodes, node])
     else if (prev.revision < node.revision)
-      this.nodes = this.nodes.map((n) => (n.id === node.id ? node : n))
+      this.updateNodes(this.allNodes.map((n) => (n.id === node.id ? node : n)))
   }
   async save(n: CanvasNode) {
     if (n.kind) return this.saveMaterial(n)
@@ -272,6 +393,23 @@ export class Study {
   }
   readMaterial(sessionId: string, ref: MaterialRef): Promise<Material> {
     return this.call('readMaterial', { request: { sessionId, ...ref } })
+  }
+  async readExport(scope: ExportScope, activeId: string, mode: ExportMode): Promise<ExportCard[]> {
+    await this.refresh()
+    const cards: ExportCard[] = exportNodes(this.nodes, activeId, scope).map(node => {
+      if (node.kind) {
+        const draft = this.materialDrafts.read(node)
+        return { node: draft.kind === 'markdown' && draft.content !== node.content
+          ? { ...draft, question: markdownCardTitle(draft.content) } : draft, original: '' }
+      }
+      // noteFor seeds the editor with the original answer. Only an actual
+      // saved note or an unsaved edit belongs in the export as a note.
+      const base = this.notes.get(node.id) ?? { id: node.id, sessionId: node.sessionId ?? '', revision: 0, content: '' }
+      const note = mode === 'original' ? '' : this.noteDrafts.read(base).content
+      return { node, original: '', note: note.trim() ? note : undefined }
+    })
+    await loadExportAnswers(this.ctx.sessions, cards, mode === 'notes')
+    return cards
   }
   async submit(
     source: CanvasNode | null,
@@ -387,13 +525,14 @@ export class Study {
           }
           const current = this.nodes.find(node => node.id === n.id) || n
           const primary = readTurn(entries, n.requestId, n.startSeq)
+          let finalAnswer = primary.finalAnswer
           let result = primary
           if (current.continuations?.length) {
             const parts = new Map([[current.turn, primary.answer]])
             for (const part of current.continuations) {
               const tail = readTurn(entries, undefined, part.startSeq)
               parts.set(part.turn, tail.answer)
-              if (part.turn === current.activeTurns?.at(-1)) result = tail
+              if (part.turn === current.activeTurns?.at(-1)) { result = tail; finalAnswer = tail.finalAnswer || finalAnswer }
             }
             this.turnAnswers.set(n.id, parts)
             result = { ...result, answer: this.answerFor(current) || '' }
@@ -404,6 +543,7 @@ export class Study {
           }
           if (this.answers.get(n.id) === result.answer && result.endSeq === null) return
           this.answers.set(n.id, result.answer)
+          this.finalAnswers.set(n.id, finalAnswer)
           this.issues.delete(n.id)
           if (result.endSeq !== null) {
             finishing = true
@@ -450,6 +590,7 @@ export class Study {
   }
   dispose() {
     this.closing = true
+    this.titleCandidates.clear()
     this.stopFollowing()
     this.composers.dispose()
     this.pendingStop()

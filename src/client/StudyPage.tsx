@@ -11,12 +11,16 @@ import React, {
 } from 'react'
 import {
   GitBranch,
-  CornerDownRight,
+  BookOpen,
+  SquarePen,
+  Eye,
+  Trash2,
   PanelRightOpen,
   PanelRightClose,
   Plus,
   Ellipsis,
   GripHorizontal,
+  RotateCcw,
   X,
 } from 'lucide-react'
 import {
@@ -28,10 +32,13 @@ import {
   type Viewport,
 } from '@xyflow/react'
 import { isQuoteBranch, nearestTurn, pathTo, type Anchor, type CanvasNode, type Material, type Turn } from './tree'
-import { markdownCardTitle, materialLabel, materialMarkdown } from '../material.js'
-import { MarkdownBody, MaterialCard, MaterialHistory } from './MaterialCard'
+import { markdownCardTitle, materialLabel } from '../material.js'
+import { ExportDialog } from './ExportDialog'
+import { exportMarkdown, type ExportScope } from './exportMarkdown'
+import { MarkdownBody, MaterialCard, MaterialHistory, NotePreview } from './MaterialCard'
 import { nodeMarks } from '../nodeMarks.js'
 import { NodeMarkPicker } from './NodeMarkPicker'
+import { SourceEditor } from './SourceEditor'
 import { directionOf, indexBranches, setBranchFolds, setIndividualFolds, useBranchFolds, visibleBranches } from './branchFolds'
 import { BranchOutlet } from './BranchOutlet'
 import { BranchInlet } from './BranchInlet'
@@ -53,6 +60,27 @@ import { DEFAULT_CARD_SIZE, MIN_CARD_SIZE } from './cardSize'
 
 const UI = createContext<any>(null)
 const Interaction = createContext<any>(null)
+
+function DeleteCardButton({ node }) {
+  const ui = useContext(UI)
+  if (!node.kind && !node.logged) return null
+  const counts = ui.counts.get(node.id)
+  const descendants = (counts?.card || 0) + (counts?.quote || 0)
+  const label = !node.parentId ? '删除整棵学习树' : descendants ? '删除此分支' : '删除卡片'
+  return <button type="button" className="st-delete-trigger" aria-label={label} title={label}
+    onClick={() => ui.requestDelete({ node, count: descendants + 1, label })}><Trash2 size={14} aria-hidden />删除</button>
+}
+
+function DeleteConfirmation({ action, onCancel, onConfirm }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = React.useId()
+  useLayoutEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog ref={dialog} className="st-delete-dialog" aria-labelledby={title} onCancel={onCancel}>
+    <strong id={title}>{action.label}？</strong>
+    <p>将删除「{action.node.title || action.node.question}」{action.count > 1 ? '及其 ' + (action.count - 1) + ' 个后代节点' : ''}。</p>
+    <footer><button autoFocus onClick={onCancel}>取消</button><button onClick={onConfirm}>确认删除</button></footer>
+  </dialog>
+}
 const states = {
   preparing: '正在创建会话',
   sending: '等待回答',
@@ -70,9 +98,36 @@ const Body = React.memo(function Body({ n, text }: { n: Turn; text: string }) {
 const Answer = React.memo(function Answer({ study, n }) {
   const source = study.answerSource(n.id)
   const text = useSyncExternalStore(source.subscribe, source.getSnapshot)
-  return <NativeTurnSeat study={study} node={n}><Body n={n} text={text || n.error || study.issues.get(n.id) ||
-    (study.answers.has(n.id) && n.status === 'complete' ? '本轮没有文本回复' : states[n.status])} /></NativeTurnSeat>
+  return <>
+    <NativeTurnSeat study={study} node={n}><Body n={n} text={text || n.error || study.issues.get(n.id) ||
+      (study.answers.has(n.id) && n.status === 'complete' ? '本轮没有文本回复' : states[n.status])} /></NativeTurnSeat>
+    {n.promptRecorded && n.status === 'failed' && n.endSeq != null && <RetryAnswer key={n.endSeq} study={study} node={n} />}
+  </>
 })
+function RetryAnswer({ study, node }) {
+  const submitting = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const retry = async event => {
+    event.stopPropagation()
+    if (submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await study.call('retryTurn', { request: { sessionId: node.sessionId, id: node.id, endSeq: node.endSeq } })
+    } catch (error) {
+      setError(error.message)
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+  return <div className="st-retry-answer nodrag nopan">
+    <button type="button" onClick={retry} disabled={busy}><RotateCcw size={14} aria-hidden />{busy ? '正在重试…' : '重试'}</button>
+    {error && <span role="alert">{error}</span>}
+  </div>
+}
 function Composer({ id }) {
   const ui = useContext(UI)
   const node: CanvasNode = ui.byId.get(id)
@@ -97,11 +152,28 @@ function CardStatus({ study, node }) {
   if (pending) return <span className="st-generating">{pending.kind === 'approval' ? '等待审批' : '等待回答'}</span>
   return node.status === 'sending' || node.status === 'preparing' ? <span className="st-generating">生成中</span> : null
 }
+function CardNoteView({ study, node, editing }) {
+  const [, refresh] = useReducer(value => value + 1, 0)
+  const source = study.answerSource(node.id)
+  const original = useSyncExternalStore(source.subscribe, () => study.finalAnswers.get(node.id))
+  const drafts = study.noteDrafts
+  const note = drafts.read(study.noteFor(node))
+  if (!note.revision && original === undefined)
+    return <span role="status">{study.issues.get(node.id) || '正在读取回答…'}</span>
+  if (editing) return <div data-note-source>
+    <SourceEditor node={{ ...note, kind: 'markdown' }} wrap autoFocus={false} maxLength={Infinity}
+      onChange={content => { drafts.edit(note, { content }); refresh() }} onCommit={() => drafts.commit(note)} />
+  </div>
+  return <div className="st-note-preview st-native-controls" data-note-source data-answer={node.id}><NotePreview text={note.content} /></div>
+}
+
 function Card({ data, resizing: nodeResizing }) {
   const ui = useContext(UI),
     n: CanvasNode = data.turn
   const interaction = useContext(Interaction)
   const active = n.id === ui.active
+  const noteMode = !n.kind && n.logged && n.endSeq != null && ui.prefs.noteViews?.[n.id]
+  const [editingNote, setEditingNote] = useState(false)
   const mark = n.mark && nodeMarks[n.mark]
   const customSize = ui.prefs.dimensions[n.id]
   const card = useRef<HTMLElement>(null)
@@ -141,7 +213,7 @@ function Card({ data, resizing: nodeResizing }) {
     const unwatch = interaction.headerRaster.observe(header.current)
     const observer = new ResizeObserver(([entry]) => {
       const height = entry.borderBoxSize[0].blockSize
-      card.current?.style.setProperty('--st-head-space', height + 16 + 'px')
+      card.current?.style.setProperty('--st-head-space', height + 'px')
     })
     observer.observe(header.current)
     return () => { observer.disconnect(); unwatch() }
@@ -159,6 +231,13 @@ function Card({ data, resizing: nodeResizing }) {
         ui.pick(n)
       }}
     >
+      {active && ui.showCardTools && <div className="st-card-tools nodrag nopan" role="toolbar" aria-label="卡片操作" onClick={event => event.stopPropagation()}>
+        <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
+        <DeleteCardButton node={n} />
+        {noteMode && <button type="button" onClick={() => setEditingNote(!editingNote)}>
+          {editingNote ? <Eye size={14} aria-hidden /> : <SquarePen size={14} aria-hidden />}{editingNote ? '预览' : '编辑'}
+        </button>}
+      </div>}
       <NodeResizer
         isVisible={active}
         minWidth={MIN_CARD_SIZE.width}
@@ -172,35 +251,38 @@ function Card({ data, resizing: nodeResizing }) {
         <MaterialCard study={ui.study} material={n} autoFocus={focusMaterial} nodeActions={<>
           {n.anchor && <button type="button" title={n.anchor.text} aria-label={'定位引用原文：' + n.anchor.text}
             onClick={() => void ui.back(n)}>↖</button>}
-          <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
           <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
         </>} />
       </ViewportAnswer> : <header className="st-card-head" ref={header}>
         <div className="st-grip">
-          <span className="st-kind">
-            {n.parentId ? <CornerDownRight size={13} /> : <GitBranch size={13} />}
-            {n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}
-          </span>
-          <div className="st-head-topic">
-            <h3 className="st-question nodrag nopan nowheel" title={n.question}>{n.question}</h3>
+          <div className="st-head-meta">
+            <div className="st-head-type">
+              <i aria-hidden="true" />
+              <span className="st-kind">{n.parentId ? (isQuoteBranch(n) ? '引用追问' : '追问') : '学习起点'}</span>
+            </div>
             {(n.anchor || n.material) && (
-              <button className="st-quote nodrag" title={n.anchor?.text} aria-label={n.anchor ? '定位引用原文：' + n.anchor.text : '查看提问时的资料'}
+              <button className="st-quote nodrag nopan" title={n.anchor?.text} aria-label={n.anchor ? '定位引用原文：' + n.anchor.text : '查看提问时的资料'}
                 onClick={event => { event.stopPropagation(); ui.back(n) }}>
                 ↖ {n.anchor?.text || '参考资料'}
               </button>
             )}
+            <div className="st-head-actions">
+              {n.logged && n.endSeq != null && <div className="st-note-tabs nodrag nopan" role="group" aria-label="卡片视图" onClick={e => { e.stopPropagation(); ui.pick(n) }}>
+                <button aria-pressed={!noteMode} onClick={() => { setEditingNote(false); ui.noteView(n.id, false) }}><BookOpen size={13} aria-hidden />原文</button>
+                <button aria-pressed={!!noteMode} onClick={() => { if (!noteMode) setEditingNote(true); ui.noteView(n.id, true) }}><SquarePen size={13} aria-hidden />笔记</button>
+              </div>}
+              {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
+            </div>
           </div>
-          <div className="st-completed-status nodrag nopan" />
-          {n.endSeq == null && <CardStatus study={ui.study} node={n} />}
-          <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
-          <GripHorizontal className="st-drag-hint" size={14} aria-hidden />
         </div>
       </header>}
       {!n.kind && (
           <div className="st-answer-region">
           <div className="st-body nowheel nodrag nopan">
+            <div className="st-question" title={n.question}>{n.question}</div>
             <ViewportAnswer defer={data.largeTree && !active && n.endSeq != null}>
-              <Answer study={ui.study} n={n} />
+              {noteMode ? <CardNoteView study={ui.study} node={n} editing={active && editingNote} />
+                : <Answer study={ui.study} n={n} />}
             </ViewportAnswer>
           </div>
           {!n.kind && n.versionOf && ui.byId.has(n.versionOf) && (
@@ -238,6 +320,7 @@ const emptyPrefs = () => ({
   expanded: {},
   positions: {},
   dimensions: {},
+  noteViews: {},
   layoutVersions: {},
   edgeStyle: 'curve',
   views: {},
@@ -369,11 +452,35 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const [, redraw] = useReducer((v) => v + 1, 0),
     [prefs, setPrefs] = useState(readPrefs)
   const [selection, setSelection] = useState(null)
+  const [dismissedTools, setDismissedTools] = useState<string | null>(null)
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState(null)
+  const [exportTarget, setExportTarget] = useState<{ id: string; scope: ExportScope } | null>(null)
+  const [deleting, setDeleting] = useState(null)
+  const [undo, setUndo] = useState(null)
+  const deletionPending = useRef(false)
+  async function changeBranch(action, remove) {
+    if (deletionPending.current) return
+    deletionPending.current = true
+    setDeleting(null)
+    try {
+      const seq = await study.setBranchDeleted(action.node, remove, action.count, action.seq)
+      setSelection(null)
+      if (remove) {
+        setUndo({ ...action, seq })
+        const target = action.node.parentId || study.nodes.find(row => !row.parentId)?.id
+        if (target) study.open(target)
+        else study.setActive(null)
+      } else {
+        setUndo(null)
+        study.open(action.node.id)
+      }
+    } catch (err) { setError(err.message) }
+    finally { deletionPending.current = false }
+  }
   const [newMaterialId, setNewMaterialId] = useState<string | null>(null)
-  const [materialHistory, setMaterialHistory] = useState<{ material: Material; versionAnchor?: Anchor } | null>(null)
+  const [materialHistory, setMaterialHistory] = useState<{ material: Material; versionAnchor?: Anchor; note?: boolean } | null>(null)
   const lock = useRef(false),
     flow = useRef(null),
     root = useRef(null)
@@ -387,20 +494,26 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
       () => study.nodes.filter((n) => n.treeId === treeId),
       [treeId, study.nodes],
     ),
-    active = requested?.id || prefs.selected[treeId] || treeId
+    active = requested?.id || turns.find(row => row.id === prefs.selected[treeId])?.id || treeId
   const byId = React.useMemo(() => new Map(study.nodes.map((n) => [n.id, n])), [study.nodes]),
     path = React.useMemo(() => pathTo(study.nodes, active), [study.nodes, active]),
     pathIds = React.useMemo(() => new Set(path.map((n) => n.id)), [path])
   const activeNode = byId.get(active)
+  const treeRoot = byId.get(treeId)
   const canAddMaterial = activeNode && (activeNode.kind || activeNode.logged)
   const folds = useBranchFolds()
   const { children, counts } = React.useMemo(() => indexBranches(turns), [turns])
   const visibleIds = React.useMemo(() => visibleBranches(children, folds, pathIds), [children, folds, pathIds])
   const visibleTurns = React.useMemo(() => turns.filter(n => visibleIds.has(n.id)), [turns, visibleIds])
+  useEffect(() => () => study.stopTitles(), [study, treeId])
+  useEffect(() => {
+    study.scheduleTitles(path)
+  }, [study, path])
   const patch = (props) => setPrefs((p) => ({ ...p, ...props }))
   const field = (name, id, value) =>
     setPrefs((p) => ({ ...p, [name]: { ...p[name], [id]: value } }))
   const select = (n) => {
+    setDismissedTools(null)
     setIndividualFolds(pathTo(study.nodes, n.id), false)
     if (study.active !== n.id) {
       study.setActive(n.id)
@@ -409,6 +522,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     setPrefs((p) => ({ ...p, tree: n.treeId, selected: { ...p.selected, [n.treeId]: n.id } }))
   }
   const pick = (n) => {
+    setDismissedTools(null)
     if (n.id !== active) {
       select(n)
       setSelection(null)
@@ -629,6 +743,16 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
       return
     }
     if (!n.anchor) return
+    if (!parent.kind && n.anchor.noteRevision) {
+      try {
+        const note = await study.call('readNote', { request: { sessionId: parent.sessionId, id: parent.id, revision: n.anchor.noteRevision } })
+        if (study.active === parent.id) setMaterialHistory({
+          material: { ...parent, ...note, kind: 'markdown' }, versionAnchor: n.anchor, note: true,
+        })
+      } catch (err) { setError(err.message) }
+      return
+    }
+    if (!parent.kind) field('noteViews', parent.id, false)
     study.turns.reveal.get(parent.id)?.()
     field('expanded', parent.id, true)
     requestAnimationFrame(() => {
@@ -681,15 +805,16 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     const codeSelection = node.kind === 'code' || code && body.contains(code) && code.contains(range.endContainer)
     const language = node.kind === 'code' ? node.language : code?.closest('.md-code-block')
       ?.querySelector('[data-code-block-banner] [data-text-interaction-exclude]')?.textContent?.trim()
+    const fromNote = !!body.closest('[data-note-source]')
     let revision = node.revision
-    if (node.kind) {
-      try { revision = (await study.materialDrafts.flush(node)).revision }
+    if (node.kind || fromNote) {
+      try { revision = fromNote ? (await study.snapshotNote(node)).revision : (await study.materialDrafts.flush(node)).revision }
       catch (error) { setError(error.message); return }
       if (s.isCollapsed || !s.rangeCount || s.getRangeAt(0) !== range || !body.isConnected) return
     }
     setSelection({
       id: body.dataset.answer,
-      anchor: node.kind ? { ...anchor, revision } : anchor,
+      anchor: fromNote ? { ...anchor, noteRevision: revision } : node.kind ? { ...anchor, revision } : anchor,
       materialKind: codeSelection ? 'code' : 'markdown',
       language: language && /^[\w+#.\-]{1,32}$/.test(language) ? language : undefined,
       range: range.cloneRange(),
@@ -774,38 +899,6 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         })),
     [visibleTurns, pathIds, prefs.edgeStyle],
   )
-  function download(all) {
-    const sorted = []
-    function visit(n) {
-      sorted.push(n)
-      for (const c of turns.filter((c) => c.parentId === n.id)) visit(c)
-    }
-    if (all) visit(byId.get(treeId))
-    const list = all ? sorted : path
-    const md = list
-      .map(
-        (n) =>
-          '## ' +
-          n.question +
-          '\n\n' +
-          (all
-            ? '路径：' +
-              pathTo(turns, n.id)
-                .map((p) => p.question)
-                .join(' → ') +
-              '\n\n'
-            : '') +
-          (n.anchor ? '> ' + n.anchor.text.replaceAll('\n', '\n> ') + '\n\n' : '') +
-           (n.kind ? materialMarkdown(n) : study.answerFor(n) || n.error || states[n.status]),
-      )
-      .join('\n\n---\n\n')
-    const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = '学习树-' + (all ? '整树' : '当前路径') + '.md'
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
   return (
     <UI.Provider
       value={{
@@ -823,6 +916,12 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         focus,
         back,
         newMaterialId,
+        showCardTools: dismissedTools !== active,
+        noteView: (id, show) => field('noteViews', id, show),
+        requestDelete: action => {
+          if (action.count > 1 || !action.node.parentId) setDeleting(action)
+          else void changeBranch(action, true)
+        },
         clearMaterialFocus: (id: string) => setNewMaterialId(current => current === id ? null : current),
         clearSelection: () => setSelection(null),
         setMark: (node, mark) => {
@@ -869,23 +968,17 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
             <span className="st-title-icon">
               <GitBranch size={17} />
             </span>
-            <strong>{byId.get(treeId)?.title || byId.get(treeId)?.question || '新学习树'}</strong>
+            <strong title={treeRoot?.question}>{study.titleFor(treeRoot) || '新学习树'}</strong>
             {treeId && (
               <details className="st-actions">
                 <summary title="学习树操作" aria-label="学习树操作">
                   <Ellipsis size={18} />
                 </summary>
                 <section onClick={(e) => e.currentTarget.parentElement.removeAttribute('open')}>
-                  <button
-                    disabled={path.some((n) => !n.kind && !study.answers.has(n.id))}
-                    onClick={() => download(false)}
-                  >
+                  <button onClick={() => setExportTarget({ id: active || treeId, scope: 'path' })}>
                     导出当前路径
                   </button>
-                  <button
-                    disabled={turns.some((n) => !n.kind && !study.answers.has(n.id))}
-                    onClick={() => download(true)}
-                  >
+                  <button onClick={() => setExportTarget({ id: treeId, scope: 'tree' })}>
                     导出整棵树
                   </button>
                   <button
@@ -901,7 +994,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
                       setEditing({
                         kind: 'name',
                         id: treeId,
-                        text: byId.get(treeId)?.title || byId.get(treeId)?.question,
+                        text: study.titleFor(treeRoot),
                       })
                     }
                   >
@@ -935,6 +1028,15 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
               {prefs.reader ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
             </button>
           </header>
+          {exportTarget && <ExportDialog scope={exportTarget.scope}
+            generate={mode => exportMarkdown(study, exportTarget.id, exportTarget.scope, mode)}
+            onClose={() => setExportTarget(null)} />}
+          {deleting && <DeleteConfirmation action={deleting} onCancel={() => setDeleting(null)}
+            onConfirm={() => void changeBranch(deleting, true)} />}
+          {undo && <div className="st-delete-notice" role="status">
+            已删除 {undo.count} 张卡片<button onClick={() => void changeBranch(undo, false)}>撤销</button>
+            <button aria-label="关闭提示" onClick={() => setUndo(null)}><X size={14} /></button>
+          </div>}
           {editing && (
             <form
               className="st-edit"
@@ -1007,6 +1109,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
                 dimensions: resized ? { ...current.dimensions, [resized.id]: { width: resized.width, height: resized.height } } : current.dimensions,
               }))}
               onBlank={() => {
+                setDismissedTools(active)
                 setSelection(null)
                 root.current?.querySelector('.st-actions[open]')?.removeAttribute('open')
               }}
@@ -1056,7 +1159,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
           path={path}
           frame={nativeFrame}
           sessionKey={nativeSessionKey}
-          visible={prefs.reader}
+          visible={prefs.reader && !!treeId}
           width={prefs.width}
           readingState={{
             position: device.current.scroll[active],

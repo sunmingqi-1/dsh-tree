@@ -27,7 +27,7 @@ export function turnNumber(snapshot, requestId: string): number | undefined {
   }
 }
 
-export function turnKeys(snapshot, requestId: string, reader = false, visibleTurns?: number[]): string {
+export function turnKeys(snapshot, requestId: string, reader = false, visibleTurns?: number[], retriedTurns?: Set<number>): string {
   const turn = visibleTurns ? undefined : turnNumber(snapshot, requestId)
   const numbers = visibleTurns ?? (turn === undefined ? [] : [turn])
   return numbers.flatMap(number => snapshot.locations.getTurn(number))
@@ -35,6 +35,7 @@ export function turnKeys(snapshot, requestId: string, reader = false, visibleTur
       const node = snapshot.nodes.get(key)
       return (
         node &&
+        !(retriedTurns?.has(node.location.turn?.turn) && ['turn-error', 'turn-process', 'model-retry'].includes(node.kind)) &&
         (reader || !['user', 'steering', 'context', 'system-prompt', 'inherited-history'].includes(node.kind))
       )
     })

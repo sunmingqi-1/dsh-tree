@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, Eye, Code2, Copy, FileText, WrapText, X } from 'lucide-react'
-import { FenceCodeBlock, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
+import { FenceCodeBlock, MarkdownText, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import math from 'remark-math'
@@ -15,6 +15,10 @@ const labels = {
   copyLabel: '复制代码',
   copiedLabel: '已复制',
   toolbarLabels: { codeLabel: '代码', wrapLabel: '自动换行', unwrapLabel: '关闭自动换行' },
+}
+const markdownLabels = { code: labels, footnotes: '脚注' }
+export function NotePreview({ text }: { text: string }) {
+  return <MarkdownText text={text} labels={markdownLabels} omitHtml />
 }
 const remarkPlugins = [gfm, math]
 const rehypePlugins: React.ComponentProps<typeof Markdown>['rehypePlugins'] = [[katex, { output: 'mathml' }]]
@@ -75,7 +79,8 @@ export function MaterialCard({ material, study, nodeActions, autoFocus }: {
   </>
 }
 
-export function MaterialHistory({ material, versionAnchor, onClose }: {
+export function MaterialHistory({ material, versionAnchor, onClose, note = false }: {
+  note?: boolean
   material: Material
   versionAnchor?: Anchor | null
   onClose: () => void
@@ -95,7 +100,7 @@ export function MaterialHistory({ material, versionAnchor, onClose }: {
     <div className="st-material-history">
       <header>
         <MaterialIcon kind={material.kind} size={18} />
-        <h2 id={titleId}>提问时的资料 · 第 {material.revision} 版</h2>
+        <h2 id={titleId}>{note ? '引用时的笔记' : '提问时的资料'} · 第 {material.revision} 版</h2>
         <button type="button" aria-label="关闭资料" onClick={onClose}><X size={17} /></button>
       </header>
       <strong>{material.question}</strong>

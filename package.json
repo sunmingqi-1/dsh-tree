@@ -129,6 +129,7 @@
     "@deepseek-ai/dsh-session-persistence": "0.2.2-rc.5",
     "@deepseek-ai/dsh-session-persistence-jsonl": "0.2.2-rc.5",
     "@deepseek-ai/dsh-session-query": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-session-title": "0.2.2-rc.5",
     "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
     "@deepseek-ai/dsh-timeout": "0.2.2-rc.5",
     "@deepseek-ai/dsh-tools": "0.2.2-rc.5",
@@ -188,6 +189,9 @@
       "optional": true
     },
     "@deepseek-ai/dsh-session-query": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-session-title": {
       "optional": true
     },
     "@deepseek-ai/dsh-system-prompt": {

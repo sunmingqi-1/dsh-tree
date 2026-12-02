@@ -41,8 +41,7 @@ async function run() {
     await page.waitForFunction(n => document.querySelectorAll('.st-card .st-native-turn').length < n / 2, total)
     const sample = await read()
     assert.equal(sample.cards, total)
-    const header = active.locator('.st-card-head')
-    await header.hover({ position: { x: 5, y: 3 } })
+    await active.locator('.st-kind').hover()
     await page.mouse.wheel(0, -500)
     await page.waitForFunction(() => {
       const head = document.querySelector('.st-card.active .st-card-head')

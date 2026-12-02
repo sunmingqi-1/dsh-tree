@@ -23,7 +23,7 @@ export function installNativeWorkspace(ctx, study) {
           const roots = new Map(study.nodes.filter(n => !n.parentId).map(n => [n.id, n.sessionId]))
           const nodes = new Map(study.nodes.map(n => [n.id, n]))
           const owners = Object.fromEntries(draftRows.map(([parent, id]) => [id, roots.get(nodes.get(parent)?.treeId)]))
-          return workspaceProjection(study.nodes, draftRows.map(([, id]) => id), owners)
+          return workspaceProjection(study.nodes, [...study.deletedSessions, ...draftRows.map(([, id]) => id)], owners)
         }, [study.nodes, JSON.stringify(draftRows)])
         const useSessions = useMemo(() => selector => props.useSessions(state => selector(project(state))), [props.useSessions, project])
         return <NativeBrowser {...props} useSessions={useSessions} />

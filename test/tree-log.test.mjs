@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { TreeLog } from '../src/treeLog.js'
+import { TreeLog, branchIds, VISIBILITY_RECORD, NOTE_RECORD } from '../src/treeLog.js'
 import { apply } from '../src/host/index.js'
 import { MATERIAL_RECORD, materialContext } from '../src/material.js'
 
@@ -44,6 +44,111 @@ test('同一日志 A→B、A→C、B→D 重建父链、压缩边界与精确引
   assert.deepEqual(log.nodes.get(d).anchor, anchor)
   assert.equal(log.nodes.get(b).endSeq, endB)
   assert.equal(log.nodes.get(b).boundarySeq, compactB)
+})
+
+test('从日志恢复根主题名时只采纳首问的生成标题或用户命名', () => {
+  const { events } = scenario()
+  const log = new TreeLog('session')
+  for (const event of events) log.append(event)
+  const messageSeq = id => events.find(e => e.type === 'user/message' && e.data.source.rpcId === source(id).rpcId).seq
+  const append = (kind, messageSeqs, title) =>
+    log.append({ type: 'session/title', seq: log.nextSeq, data: { source: { kind }, messageSeqs, title } })
+  append('fallback', [messageSeq(root)], '首问前缀')
+  assert.equal(log.firstPromptTitle, undefined)
+  append('provider', [messageSeq(root)], '根主题')
+  append('provider', [messageSeq(root), messageSeq(b)], '后来的话题')
+  append('provider', [messageSeq(c)], '另一个分支')
+  assert.equal(log.firstPromptTitle, '根主题')
+  append('user', [], '我的主题')
+  assert.equal(log.firstPromptTitle, '我的主题')
+})
+
+test('标题模型沿实际的父边界继承，包括换模型后的续轮', () => {
+  const log = new TreeLog('session')
+  const add = (type, data) => {
+    const seq = log.nextSeq
+    log.append({ type, seq, data })
+    return seq
+  }
+  add('session/tree', {})
+  function turn(number, parentSeq, model, continuationOf) {
+    const requestId = continuationOf ? undefined : 'q' + number
+    add('turn/start', { turn: number, requestId, parentSeq, continuationOf })
+    if (requestId) add('user/message', { source: { kind: 'user', rpcId: requestId }, content: [{ type: 'text', text: requestId }] })
+    if (model) add('request/header', { header: { config: { provider: 'provider', model } } })
+    return add('turn/end', { turn: number, reason: { kind: 'completed' } })
+  }
+  const initial = turn(1, null, 'first')
+  const continued = turn(2, initial, 'second', 1)
+  turn(3, continued, 'third')
+  turn(4, initial)
+  turn(5, continued)
+  const modelOf = id => log.titleRouteFor(log.nodes.get('session/' + id)).model
+  assert.deepEqual([1, 3, 4, 5].map(modelOf), ['first', 'third', 'first', 'second'])
+})
+
+test('多个窗口命名同一问题共用一次模型调用，手动改名可在生成中生效', async () => {
+  const history = scenario().events
+  const end = history.find(e => e.type === 'turn/end')
+  const events = history.slice(0, end.seq)
+  events.push({ type: 'request/header', seq: end.seq, data: { header: { config: { provider: 'local', model: 'mock' } } } },
+    { ...end, seq: end.seq + 1 })
+  const rows = new Map()
+  const started = Promise.withResolvers(), resume = Promise.withResolvers()
+  let remote, calls = 0
+  await apply({
+    sessionPersistence: {
+      list: async () => [{ header: { id: 's' }, revision: '1' }],
+      open: async () => ({ read: async from => ({ events: events.slice(from) }), close() {} }),
+    },
+    storageDomain: { open: async () => ({ table: () => ({
+      get: id => rows.get(id), entries: () => rows.entries(), put: (id, row) => rows.set(id, row),
+    }), close() {} }) },
+    llm: { async prepareCall(config) {
+      assert.equal(config.model, 'mock')
+      return { config, async *stream() {
+        calls++
+        started.resolve()
+        await resume.promise
+        yield { type: 'text-delta', index: 0, text: '模型标题' }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      } }
+    } },
+    effect() {}, reflect: { provide(_, value) { remote = value } }, typert: { register() {} },
+  })
+  const question = (await remote.list()).find(row => row.id === root)
+  const request = { sessionId: question.sessionId, id: root }
+  const first = remote.generateTitle(request), second = remote.generateTitle(request)
+  await started.promise
+  await remote.save({ ...question, title: '我的名称' })
+  resume.resolve()
+  await Promise.all([first, second])
+  assert.equal(calls, 1)
+  const saved = (await remote.list()).find(row => row.id === root)
+  assert.equal(saved.title, '我的名称')
+  assert.equal(saved.question, 'A')
+  assert.equal(saved.revision, 1)
+})
+test('回放分支删除与撤销保留独立子分支的删除状态及压缩边界', () => {
+  const { events, compactB } = scenario()
+  function record(id, deleted) {
+    events.push({ seq: events.length, type: VISIBILITY_RECORD, ignorable: true, data: { id, deleted } })
+  }
+  function replay() {
+    const log = new TreeLog('session')
+    for (const event of events) log.append(event)
+    assert.equal(log.nodes.get(b).boundarySeq, compactB)
+    const hidden = branchIds(log.nodes.values(), [...log.visibility].filter(([, mark]) => mark.deleted).map(([id]) => id))
+    return [...log.nodes.keys()].filter(id => !hidden.has(id))
+  }
+  record(d, true)
+  record(b, true)
+  assert.deepEqual(replay(), [root, c])
+  record(root, true)
+  assert.deepEqual(replay(), [])
+  record(root, false)
+  record(b, false)
+  assert.deepEqual(replay(), [root, b, c])
 })
 test('在 user/message 入盘前中断的已开轮提问，重启后仍对应原卡片', () => {
   const { events } = scenario()
@@ -101,6 +206,32 @@ test('宿主后台轮的独立压缩不能改写可见父卡片的边界', () =>
 })
 import { pathTo, readTurn } from '../src/client/tree.ts'
 
+test('卡内笔记重放保留历史版本，独立于问答节点和压缩边界', () => {
+  const { events, compactB } = scenario()
+  const log = new TreeLog('session')
+  for (const event of events) log.append(event)
+  const before = [...log.nodes.values()]
+  for (const revision of [1, 2])
+    log.append({ type: NOTE_RECORD, ignorable: true, seq: log.nextSeq,
+      data: { id: b, sessionId: 'session', revision, content: '笔记 ' + revision } })
+  assert.deepEqual([...log.nodes.values()], before)
+  assert.equal(log.nodes.get(b).boundarySeq, compactB)
+  assert.equal(log.notes.get(b).get(1).content, '笔记 1')
+  assert.equal(log.notes.get(b).get(2).content, '笔记 2')
+})
+test('旧版划词资料从右侧连线，工具栏资料保留下方连线', () => {
+  const { events } = scenario()
+  const log = new TreeLog('session')
+  for (const event of events) log.append(event)
+  for (const kind of ['markdown', 'code']) {
+    for (const source of [anchor, null]) {
+      const material = { kind, anchor: source, id: crypto.randomUUID(), parentId: root, revision: 1, branchKind: 'card' }
+      log.append({ type: MATERIAL_RECORD, data: material, seq: log.nextSeq, ignorable: true })
+      assert.equal(log.nodes.get(material.id).branchKind, source ? 'quote' : 'card')
+      assert.equal(log.material(material).branchKind, 'card')
+    }
+  }
+})
 test('资料卡的版本重放独立于回合边界，问答通过资料连线仍继承正确的历史', () => {
   const { events, endB } = scenario()
   const note = crypto.randomUUID(), question = crypto.randomUUID()

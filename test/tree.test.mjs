@@ -40,7 +40,7 @@ test('会话继承历史和之后的输入都不进入本节点，使用持久�
   turn(2, 'branch', '子回答')
   turn(3, 'outside', '来自另一个入口的问答')
   assert.deepEqual(readTurn(entries, 'branch'), {
-    answer: '子回答',
+    answer: '子回答', finalAnswer: '子回答',
     endSeq: 7,
     reason: { kind: 'completed' },
   })

@@ -76,7 +76,10 @@ async function main() {
   run(exe, [...cli, 'plugin', '--profile', 'web', 'add',
     '@deepseek-ai/dsh-experimental-client-ui-stats@0.2.2-rc.5'], officialEnv)
   const welcome = '- id: ui-settings-general\n  config:\n    welcomeNoticeVersion: 2026-09-28.1\n'
-  fs.writeFileSync(path.join(childEnv.DSH_HOME, 'profiles/web/cordis.patch.yml'), welcome)
+  childEnv.DSH_QA_GUIDE = path.join(root, 'guide.md')
+  fs.writeFileSync(childEnv.DSH_QA_GUIDE, 'QA_GUIDE_V1 {{literal}}')
+  fs.writeFileSync(path.join(childEnv.DSH_HOME, 'profiles/web/cordis.patch.yml'), welcome +
+    '- id: dsh-study-tree\n  config:\n    learningGuidePath: ' + JSON.stringify(childEnv.DSH_QA_GUIDE) + '\n')
   const mockPort = await freePort()
   const patch = path.join(root, 'model.patch.yml')
   const model = fs.readFileSync(path.join(__dirname, 'model.patch.yml'), 'utf8')
@@ -119,6 +122,8 @@ async function main() {
       throw new Error('宿主未打印访问地址')
     }
     await boot()
+    run(process.execPath, [path.join(__dirname, 'turn-retry.cjs')], childEnv)
+    run(process.execPath, [path.join(__dirname, 'learning-guide.cjs')], childEnv)
     run(process.execPath, [path.join(__dirname, 'session-paths.cjs')], childEnv)
     run(process.execPath, [path.join(__dirname, 'large-layout.cjs')], childEnv)
     run(process.execPath, [path.join(__dirname, 'stock-restart.cjs'), 'seed'], childEnv)
@@ -127,7 +132,7 @@ async function main() {
     run(process.execPath, [path.join(__dirname, 'stock-restart.cjs'), 'restore'], childEnv)
     fs.writeFileSync(childEnv.DSH_QA_READ_FIXTURE, 'stock tool read\n')
     for (const test of ['native-views', 'native-turns', 'native-reload', 'native-questions',
-      'native-approvals', 'selection-navigation', 'workspace-selection', 'material-cards']) {
+      'native-approvals', 'selection-navigation', 'workspace-selection', 'material-cards', 'tree-titles']) {
       run(process.execPath, [path.join(__dirname, test + '.cjs')], childEnv)
     }
     const url = new URL(fs.readFileSync(childEnv.DSH_QA_LOG, 'utf8').match(/http:\/\/\S+/)[0])

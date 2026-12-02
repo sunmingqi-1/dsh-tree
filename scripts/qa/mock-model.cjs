@@ -13,13 +13,24 @@ http
       const b = JSON.parse(raw || '{}'),
         messages = b.messages || [],
         all = JSON.stringify(messages)
-      const pause = all.includes('QA_LAYOUT_SCALE') ? () => Promise.resolve() : sleep
+      const naming = JSON.stringify([b.system, ...messages.filter(m => m.role === 'system')]).includes('为学习树的目录生成一个简短标题')
+      const pause = naming || all.includes('QA_LAYOUT_SCALE') ? () => Promise.resolve() : sleep
+      if (process.env.DSH_QA_GUIDE && /QA_GUIDE_(TREE|PLAIN)/.test(all) && b.stream && b.tools?.length) {
+        const tree = all.includes('QA_GUIDE_TREE')
+        const system = JSON.stringify([b.system, ...messages.filter(m => m.role === 'system')])
+        fs.appendFileSync(path.join(output, 'guide-requests.jsonl'), JSON.stringify({tree, system}) + '\n')
+        if (tree) fs.writeFileSync(process.env.DSH_QA_GUIDE, 'QA_GUIDE_V2 {{literal}}')
+      }
       if (b.tools?.length)
         fs.writeFileSync(
           path.join(output, 'native-tool-schema.json'),
           JSON.stringify(b.tools || []),
         )
-      fs.appendFileSync(path.join(output, 'native-requests.jsonl'), JSON.stringify(messages) + '\n')
+      fs.appendFileSync(path.join(output, naming ? 'title-requests.jsonl' : 'native-requests.jsonl'), JSON.stringify(messages) + '\n')
+      if (!naming && all.includes('QA_RETRY_FAILURE') && !fs.existsSync(path.join(output, 'retry-ready'))) {
+        req.socket.destroy()
+        return
+      }
       const msg = {
         id: 'native_' + Date.now(),
         type: 'message',
@@ -45,6 +56,17 @@ http
       const emit = (type, data) =>
         res.write('event: ' + type + '\ndata: ' + JSON.stringify({ type, ...data }) + '\n\n')
       emit('message_start', { message: msg })
+      if (naming) {
+        const text = all.includes('清理事件订阅') ? '事件订阅清理' : all.includes('还是不太明白') ? '插件热更新实例'
+          : all.includes('插件热更新') ? '插件热更新原理' : 'Cordis 插件机制'
+        emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } })
+        emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text } })
+        emit('content_block_stop', { index: 0 })
+        emit('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 8 } })
+        emit('message_stop', {})
+        res.end()
+        return
+      }
       emit('content_block_start', { index: 0, content_block: { type: 'thinking', thinking: '' } })
       emit('content_block_delta', {
         index: 0,
