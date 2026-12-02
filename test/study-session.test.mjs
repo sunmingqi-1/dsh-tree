@@ -69,6 +69,9 @@ test('原生首问、分支提交和后台事件使用同一份日志，浏览�
   assert.equal(study.active, rootId)
   assert.equal(input.submit, ordinarySubmit)
   const base = study.nodes[0]
+  const firstPrompt = entries.find(({ event }) => event.type === 'user/message').event.seq
+  add('session/title', { source: { kind: 'provider' }, messageSeqs: [firstPrompt], title: '首问主题' })
+  assert.equal(study.titleFor(base), '首问主题')
   const second = crypto.randomUUID(), c = crypto.randomUUID()
   run(2, second, 'b', rootEnd, 'B')
   const beforeCompact = study.nodes.find(n => n.id === second)
@@ -217,4 +220,86 @@ test('仅导出笔记可以读取未保存编辑，缺少笔记时禁止导出�
     return { ...request, revision: 1 }
   }
   await study.noteDrafts.flush(note)
+})
+
+test('命名串行跟随当前树的可见分支，折叠或离开后放弃排队的节点', async () => {
+  const study = new Study({})
+  const turn = id => ({ id, question: '问题 ' + id, sessionId: 's', status: 'complete' })
+  const [root, a, b, other] = ['root', 'a', 'b', 'other'].map(turn)
+  const calls = [], replies = []
+  study.call = (_, { request }) => {
+    calls.push(request.id)
+    const reply = Promise.withResolvers()
+    replies.push(reply)
+    return reply.promise
+  }
+  study.scheduleTitles([root, a, b])
+  study.scheduleTitles([root, b])
+  assert.deepEqual(calls, ['root'])
+  replies[0].resolve({ generatedTitle: '根主题' })
+  await tick()
+  assert.deepEqual(calls, ['root', 'b'])
+  study.scheduleTitles([b, a])
+  study.stopTitles()
+  study.scheduleTitles([other])
+  replies[1].resolve({ generatedTitle: 'B 的主题' })
+  await tick()
+  assert.deepEqual(calls, ['root', 'b', 'other'])
+  replies[2].resolve({ generatedTitle: '另一棵树' })
+  await tick()
+  assert.equal(study.titleFor(root), '根主题')
+  assert.equal(study.titleFor(a), a.question)
+  assert.equal(study.titleFor(b), 'B 的主题')
+  assert.equal(study.titleFor(other), '另一棵树')
+})
+
+test('手动标题优先于持久化和稍后返回的自动标题，命名失败保留原问待重开重试', async () => {
+  const node = { id: 'a', sessionId: 's', question: '完整的问题', status: 'complete' }
+  const saved = { ...node, id: 'b', title: '手动标题', generatedTitle: '旧的自动标题' }
+  const { study } = exportStudy([saved], () => {})
+  await study.refresh()
+  let requests = 0
+  study.call = async () => {
+    requests++
+    if (requests === 1) throw new Error('暂时无法命名')
+    return { generatedTitle: '简短标题' }
+  }
+  study.scheduleTitles([saved, { ...node, id: 'doc', kind: 'markdown' }, { ...node, id: 'new', status: 'sending' }, node])
+  await tick()
+  study.scheduleTitles([node])
+  await tick()
+  assert.equal(requests, 1)
+  assert.equal(study.titleFor(node), node.question)
+  assert.equal(study.titleFor(saved), '手动标题')
+  study.stopTitles()
+  study.scheduleTitles([node])
+  const renamed = { ...node, title: '我的标题' }
+  await tick()
+  assert.equal(requests, 2)
+  assert.equal(study.titleFor(node), '简短标题')
+  assert.equal(study.titleFor(renamed), '我的标题')
+})
+
+test('侧栏展开另一棵树共享命名队列，离屏行和已离开的画布各自取消排队', async () => {
+  const study = new Study({})
+  const turn = id => ({ id, question: id, sessionId: 's', status: 'complete' })
+  const [root, previous, hidden, visible] = ['当前树', '原先选中的分支', '已滚出屏幕', '侧栏中另一棵树的子节点'].map(turn)
+  const hiddenRow = {}, visibleRow = {}, mirrorRow = {}
+  const calls = [], gate = Promise.withResolvers()
+  study.call = async (_, { request: { id } }) => {
+    calls.push(id)
+    if (id === root.id) await gate.promise
+    return { generatedTitle: '短标题 ' + id }
+  }
+  study.scheduleTitles([root, previous])
+  study.scheduleTitles([hidden], hiddenRow)
+  study.scheduleTitles([visible], visibleRow)
+  study.scheduleTitles([visible], mirrorRow)
+  study.stopTitles(hiddenRow)
+  study.stopTitles()
+  assert.deepEqual(calls, [root.id])
+  gate.resolve()
+  await tick()
+  assert.deepEqual(calls, [root.id, visible.id])
+  assert.equal(study.titleFor(visible), '短标题 ' + visible.id)
 })

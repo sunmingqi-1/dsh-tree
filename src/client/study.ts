@@ -75,6 +75,52 @@ export class Study {
   private visibility = new Map<string, { deleted: boolean; seq: number }>()
   nodes: CanvasNode[] = []
   deletedSessions: string[] = []
+  private generatedTitles = new Map<string, string>()
+  private titleCandidates = new Map<'canvas' | Element, CanvasNode[]>()
+  private titleAttempts = new Set<string>()
+  private naming = false
+
+  titleFor(node?: CanvasNode) {
+    return node ? node.title || this.generatedTitles.get(node.id) || node.question : ''
+  }
+
+  needsTitle(node: CanvasNode) {
+    return !node.kind && node.status !== 'preparing' && node.status !== 'sending'
+      && !!node.sessionId && !node.title && !this.generatedTitles.has(node.id)
+  }
+
+  scheduleTitles(candidates: CanvasNode[], source: 'canvas' | Element = 'canvas') {
+    this.titleCandidates.set(source, candidates.slice().reverse())
+    if (!this.naming) void this.generateTitles()
+  }
+
+  stopTitles(source: 'canvas' | Element = 'canvas') {
+    this.titleCandidates.delete(source)
+    if (source === 'canvas') this.titleAttempts.clear()
+  }
+
+  private async generateTitles() {
+    this.naming = true
+    try {
+      while (!this.closing && this.titleCandidates.size) {
+        const source = this.titleCandidates.has('canvas') ? 'canvas' : this.titleCandidates.keys().next().value!
+        const group = this.titleCandidates.get(source)!
+        const node = group.pop()
+        if (!group.length) this.titleCandidates.delete(source)
+        if (!node || !this.needsTitle(node) || this.titleAttempts.has(node.id)) continue
+        this.titleAttempts.add(node.id)
+        try {
+          const { generatedTitle } = await this.call('generateTitle', { request: { sessionId: node.sessionId, id: node.id } })
+          if (generatedTitle && !this.closing && !this.generatedTitles.has(node.id)) {
+            this.generatedTitles.set(node.id, generatedTitle)
+            this.emit()
+          }
+        } catch {
+          // Keep the question readable offline. Reopening the tree can retry.
+        }
+      }
+    } finally { this.naming = false }
+  }
 
   private updateNodes(rows: CanvasNode[]) {
     this.allNodes = rows
@@ -214,6 +260,7 @@ export class Study {
         let first = entries.length
         while (first && entries[first - 1].event.seq >= log.nextSeq) first--
         const changes = new Map()
+        const previousTitle = log.firstPromptTitle
         let visibilityChanged = false, notesChanged = false
         for (let i = first; i < entries.length; i++) {
           if (entries[i].type === 'transient') continue
@@ -228,7 +275,9 @@ export class Study {
             if (this.applyVisibility(id, log.visibility.get(id))) visibilityChanged = true
           }
         }
-        if (!changes.size && !visibilityChanged) { if (notesChanged) this.emit(); return }
+        const titleChanged = log.rootId && log.firstPromptTitle && log.firstPromptTitle !== previousTitle
+        if (titleChanged) this.generatedTitles.set(log.rootId, log.firstPromptTitle)
+        if (!changes.size && !visibilityChanged) { if (notesChanged || titleChanged) this.emit(); return }
         const merged = new Map(this.allNodes.map(row => [row.id, row]))
         for (const row of changes.values()) {
           const old = merged.get(row.id)
@@ -304,6 +353,7 @@ export class Study {
     const [rows] = await Promise.all([this.call('list'), this.ctx.sessions.refresh()])
     const revisions = new Map(this.allNodes.map((n) => [n.id, n]))
     for (const row of rows) {
+      if (row.generatedTitle) this.generatedTitles.set(row.id, row.generatedTitle)
       this.applyVisibility(row.id, row.visibility)
       this.acceptNote(row.note)
       const previous = revisions.get(row.id)
@@ -540,6 +590,7 @@ export class Study {
   }
   dispose() {
     this.closing = true
+    this.titleCandidates.clear()
     this.stopFollowing()
     this.composers.dispose()
     this.pendingStop()

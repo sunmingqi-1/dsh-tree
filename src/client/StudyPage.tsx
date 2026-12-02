@@ -471,11 +471,16 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     path = React.useMemo(() => pathTo(study.nodes, active), [study.nodes, active]),
     pathIds = React.useMemo(() => new Set(path.map((n) => n.id)), [path])
   const activeNode = byId.get(active)
+  const treeRoot = byId.get(treeId)
   const canAddMaterial = activeNode && (activeNode.kind || activeNode.logged)
   const folds = useBranchFolds()
   const { children, counts } = React.useMemo(() => indexBranches(turns), [turns])
   const visibleIds = React.useMemo(() => visibleBranches(children, folds, pathIds), [children, folds, pathIds])
   const visibleTurns = React.useMemo(() => turns.filter(n => visibleIds.has(n.id)), [turns, visibleIds])
+  useEffect(() => () => study.stopTitles(), [study, treeId])
+  useEffect(() => {
+    study.scheduleTitles(path)
+  }, [study, path])
   const patch = (props) => setPrefs((p) => ({ ...p, ...props }))
   const field = (name, id, value) =>
     setPrefs((p) => ({ ...p, [name]: { ...p[name], [id]: value } }))
@@ -935,7 +940,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
             <span className="st-title-icon">
               <GitBranch size={17} />
             </span>
-            <strong>{byId.get(treeId)?.title || byId.get(treeId)?.question || '新学习树'}</strong>
+            <strong title={treeRoot?.question}>{study.titleFor(treeRoot) || '新学习树'}</strong>
             {treeId && (
               <details className="st-actions">
                 <summary title="学习树操作" aria-label="学习树操作">
@@ -961,7 +966,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
                       setEditing({
                         kind: 'name',
                         id: treeId,
-                        text: byId.get(treeId)?.title || byId.get(treeId)?.question,
+                        text: study.titleFor(treeRoot),
                       })
                     }
                   >

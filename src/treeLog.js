@@ -30,6 +30,9 @@ export class TreeLog {
   nextSeq = 0
   marked = false
   rootId = null
+  rootMessageSeq = null
+  firstPromptTitle = undefined
+  routesByTurn = new Map()
   opening = null
   current = null
   lastClosed = null
@@ -44,7 +47,20 @@ export class TreeLog {
     this.nextSeq = seq + 1
     if (type === 'session/tree' || (type === 'plugin:study-tree/tree' && event.ignorable === true)) this.marked = true
     if (!this.marked) return
-    if (type === NOTE_RECORD && event.ignorable === true) {
+    if (type === 'session/title') {
+      // An all-prompts provider can retitle the native session after a branch.
+      // Only a title attributed to the first question names the entire tree.
+      if (data.source?.kind === 'user' ||
+        (data.source?.kind === 'provider' && this.rootMessageSeq !== null &&
+          data.messageSeqs?.length === 1 && data.messageSeqs[0] === this.rootMessageSeq)) {
+        this.firstPromptTitle = data.title
+      }
+      return
+    } else if (type === 'request/header' && this.opening) {
+      const { provider, model } = data.header.config
+      this.routesByTurn.set(this.opening.data.turn, { provider, model })
+      return
+    } else if (type === NOTE_RECORD && event.ignorable === true) {
       const node = this.nodes.get(data.id)
       if (!node || node.kind) return
       let versions = this.notes.get(data.id)
@@ -72,9 +88,11 @@ export class TreeLog {
       this.idleCompaction = null
       this.opening = event
       this.current = null
+      const parent = data.parentSeq === undefined ? this.lastClosed : this.boundaries.get(data.parentSeq)
+      const inheritedRoute = this.routesByTurn.get(parent?.activeTurns?.at(-1) ?? parent?.turn)
+      if (inheritedRoute) this.routesByTurn.set(data.turn, inheritedRoute)
       const admitted = this.queued.find(item => data.requestId && item.source?.rpcId === data.requestId)
       if (admitted) return this.addQuestion(admitted)
-      const parent = this.boundaries.get(data.parentSeq)
       if (!data.requestId && parent && typeof data.parentSeq === 'number') {
         const latest = this.nodes.get(parent.id)
         const next = { turn: data.turn, startSeq: seq }
@@ -84,8 +102,11 @@ export class TreeLog {
         this.nodes.set(parent.id, this.current)
         return this.current
       }
-    } else if (type === 'user/message' && this.opening && !this.current) {
-      return this.addQuestion(data)
+    } else if (type === 'user/message' && this.opening) {
+      const added = this.current ? undefined : this.addQuestion(data)
+      if (this.rootMessageSeq === null && this.current?.id === this.rootId &&
+        data.source?.kind === 'user' && data.source.rpcId === this.current.requestId) this.rootMessageSeq = seq
+      return added
     } else if (type === 'compaction/start' && data.turn === null && !this.opening) {
       this.idleCompaction = data.compactionId
     } else if (type === 'session/end-seed') {
@@ -122,6 +143,8 @@ export class TreeLog {
       return node
     }
   }
+
+  titleRouteFor(node) { return this.routesByTurn.get(node.turn) }
 
   hiddenIds() {
     const roots = [...this.visibility].filter(([, state]) => state.deleted).map(([id]) => id)

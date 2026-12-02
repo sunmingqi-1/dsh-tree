@@ -7,6 +7,7 @@ import { TreeLog, VISIBILITY_RECORD, NOTE_RECORD, branchIds } from '../treeLog.j
 import { MATERIAL_RECORD } from '../material.js'
 import { nodeMarks } from '../nodeMarks.js'
 import { prepareTreePrompt } from './routing.js'
+import { generateNodeTitle, legacyTitleSource } from './nodeTitles.js'
 
 // Native continuation outside the canvas has a canonical session/turn key.
 const id = z.union([z.string().uuid(), z.string().regex(/^.+\/\d+$/)])
@@ -25,6 +26,7 @@ const node = z.object({
   question: z.string().min(1),
   logged: z.literal(true).optional(),
   title: z.string().trim().min(1).max(120).optional(),
+  generatedTitle: z.string().trim().min(1).max(120).optional(),
   mark: z.enum(Object.keys(nodeMarks)).nullable().optional(),
   branchKind: z.enum(['card', 'quote']).optional(),
   versionOf: id.optional(),
@@ -213,6 +215,16 @@ class StudyTreeRemote extends TypertRemoteService {
     return rows.filter(row => row.sessionId && this.ctx.remoteAccess.allows({ kind: 'session', id: row.sessionId }))
   }
 
+  async generateTitle(input) {
+    const request = z.object({ sessionId: z.string().min(1), id }).parse(input)
+    // This auxiliary model request is billable and scoped to a single session.
+    const check = () => this.checkPromptAccess({ ...request, requestId: request.id })
+    check()
+    const generatedTitle = await this.rows.generateTitle(request, check)
+    check()
+    return { generatedTitle }
+  }
+
   save(input) { return this.rows.save(input) }
 }
 
@@ -241,9 +253,18 @@ export async function apply(ctx, { learningGuidePath } = {}) {
     version: 1,
     tables: { nodes: { valueSchema: node } },
   })
-  ctx.effect(() => () => domain.close())
+  const lifetime = new AbortController()
+  ctx.effect(() => () => {
+    lifetime.abort()
+    return domain.close()
+  })
   const table = domain.table('nodes')
   let tail = Promise.resolve()
+  function write(operation) {
+    const work = tail.then(operation)
+    tail = work.catch(() => {})
+    return work
+  }
   const logs = new Map()
   async function updateLogs() {
     const sessions = await ctx.sessionPersistence.list()
@@ -274,6 +295,57 @@ export async function apply(ctx, { learningGuidePath } = {}) {
     for (const id of logs.keys()) if (!visible.has(id)) logs.delete(id)
   }
   let updating
+  const titleRequests = new Map()
+  const failedRoutes = new Map()
+  let titleQueue = Promise.resolve()
+  async function nameNode({ id, sessionId }, check) {
+    lifetime.signal.throwIfAborted()
+    check()
+    const session = ctx.sessions?.get(sessionId)
+    const log = session?.isTree ? liveLog(session) : logs.get(sessionId)?.log
+    const stored = table.get(id)
+    const turn = log?.nodes.get(id) ?? stored
+    if (!turn || turn.kind || turn.sessionId !== sessionId || log?.hiddenIds().has(id)) return null
+    if (stored?.title) return null
+    if (!turn.parentId && log?.firstPromptTitle) return log.firstPromptTitle
+    if (stored?.generatedTitle) return stored.generatedTitle
+    const source = turn.logged ? { route: log?.titleRouteFor(turn) } : await legacyTitleSource(ctx.sessionPersistence, turn)
+    const llm = ctx.get ? ctx.get('llm') : ctx.llm
+    if (!source.nativeTitle && (!source.route || !llm)) return null
+    // Legacy parents live in other sessions. Do not take text from them
+    // under the child's permission; its fork already carries the parent prompt.
+    const parent = log?.nodes.get(turn.parentId)
+    const parentRow = parent && table.get(parent.id)
+    const context = parent ? { question: parent.question, title: parentRow?.title,
+      generatedTitle: (!parent.parentId && log.firstPromptTitle) || parentRow?.generatedTitle } : source.parent
+    let title = source.nativeTitle
+    if (!title) {
+      const routeKey = JSON.stringify([source.route.provider, source.route.model])
+      if (Date.now() < (failedRoutes.get(routeKey) ?? 0)) return null
+      try {
+        title = await generateNodeTitle(llm, source.route, turn, context,
+          AbortSignal.any([lifetime.signal, AbortSignal.timeout(60_000)]))
+      } catch (error) {
+        // An unavailable provider should not be called once per visible row.
+        failedRoutes.set(routeKey, Date.now() + 30_000)
+        throw error
+      }
+      if (!title) return null
+      failedRoutes.delete(routeKey)
+    }
+    return write(async () => {
+      lifetime.signal.throwIfAborted()
+      check()
+      const latest = table.get(id)
+      if (latest?.title) return null
+      const nativeTitle = !turn.parentId && session?.isTree && liveLog(session).firstPromptTitle
+      if (nativeTitle) return nativeTitle
+      if (latest?.generatedTitle) return latest.generatedTitle
+      // Generated labels do not advance the revision used for manual edits.
+      await table.put(id, node.parse({ ...(latest ?? turn), generatedTitle: title }))
+      return title
+    })
+  }
   const service = {
     async list() {
       updating ??= updateLogs().finally(() => { updating = undefined })
@@ -282,7 +354,8 @@ export async function apply(ctx, { learningGuidePath } = {}) {
       for (const { log } of logs.values()) {
         for (const row of log.nodes.values()) {
           const local = table.get(row.id)
-          const saved = row.kind ? row : { ...row, revision: local?.revision ?? 0, title: local?.title, mark: local?.mark }
+          const saved = row.kind ? row : { ...row, revision: local?.revision ?? 0, title: local?.title,
+            generatedTitle: (!row.parentId && log.firstPromptTitle) || local?.generatedTitle, mark: local?.mark }
           const visibility = log.visibility.get(row.id)
           const notes = log.notes.get(row.id)
           result.set(row.id, { ...saved, ...(visibility && { visibility }), ...(notes && { note: notes.get(notes.size) }) })
@@ -290,16 +363,27 @@ export async function apply(ctx, { learningGuidePath } = {}) {
       }
       return [...result.values()]
     },
+    generateTitle(request, check) {
+      const key = JSON.stringify([request.sessionId, request.id])
+      if (!titleRequests.has(key)) {
+        const work = titleQueue.then(() => nameNode(request, check)).finally(() => titleRequests.delete(key))
+        titleQueue = work.catch(() => {})
+        titleRequests.set(key, work)
+      }
+      return titleRequests.get(key)
+    },
     save(request) {
-      const work = tail.then(async () => {
-        const next = node.parse(request)
+      return write(async () => {
+        const next = node.parse({ ...request, generatedTitle: undefined })
         const old = table.get(next.id)
+        next.generatedTitle = old?.generatedTitle
         if (next.logged) {
           const rows = await service.list()
           const durable = rows.find(item => item.logged && item.id === next.id && item.sessionId === next.sessionId)
           if (!durable) throw new Error('未能读取节点的会话日志，请刷新后重试')
           if (durable.revision !== next.revision) throw new Error('节点已更新，请刷新学习树')
-          const saved = { ...durable, title: next.title, mark: next.mark === undefined ? durable.mark : next.mark, revision: next.revision + 1 }
+          const saved = { ...durable, title: next.title, generatedTitle: old?.generatedTitle,
+            mark: next.mark === undefined ? durable.mark : next.mark, revision: next.revision + 1 }
           await table.put(saved.id, node.parse(saved))
           return saved
         }
@@ -321,8 +405,6 @@ export async function apply(ctx, { learningGuidePath } = {}) {
         await table.put(saved.id, saved)
         return saved
       })
-      tail = work.catch(() => {})
-      return work
     },
   }
   new StudyTreeRemote(ctx, service)
@@ -331,7 +413,7 @@ export async function apply(ctx, { learningGuidePath } = {}) {
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
-    invocations: ['list', 'save', 'preparePrompt', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
+    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
       id: 'dsh-study-tree#studyTree/' + method,
       service: serviceKey,
       namespace: serviceKey,

@@ -102,7 +102,7 @@ async function waitForLog(sessionId, questions) {
     }
 
     const pick = async (text) => {
-      await page.locator('.st-tree-title').filter({ hasText: text }).click()
+      await page.locator('.st-tree-title').and(page.getByTitle(text, { exact: true })).click()
       await waitTitle(text)
     }
     await pick(messages[0])
@@ -280,7 +280,8 @@ async function waitForLog(sessionId, questions) {
     await page.getByRole('button', { name: '自动布局', exact: true }).click()
     await page.waitForSelector('.react-flow__edge-smoothstep', { state: 'attached' })
     await checkOutlet('quote')
-    await page.getByRole('button', { name: '折叠：' + messages[1], exact: true }).click()
+    await page.getByRole('treeitem').filter({ has: page.getByTitle(messages[1], { exact: true }) })
+      .getByRole('button', { name: /^折叠：/ }).click()
     await checkCount(3)
     assert.equal(await activeTitle.textContent(), messages[1])
     const bounds = await activeCard.boundingBox()
@@ -298,7 +299,7 @@ async function waitForLog(sessionId, questions) {
     await page.emulateMedia({ colorScheme: 'light' })
     await fold('展开卡片追问', 1).click()
     await checkCount(4)
-    await page.locator('.st-tree-title').filter({ hasText: messages[3] }).waitFor()
+    await page.locator('.st-tree-title').and(page.getByTitle(messages[3], { exact: true })).waitFor()
     await page.reload()
     await pick(messages[1])
     await checkCount(4)
@@ -307,7 +308,7 @@ async function waitForLog(sessionId, questions) {
     await checkCount(5)
     await fold('折叠卡片追问', 1).click()
     await checkCount(4)
-    assert.equal(await page.locator('.st-tree-title').filter({ hasText: messages[3] }).count(), 0)
+    assert.equal(await page.locator('.st-tree-title').and(page.getByTitle(messages[3], { exact: true })).count(), 0)
     await fold('展开卡片追问', 1).click()
     await checkCount(5)
     await pick(messages[3])

@@ -40,7 +40,7 @@ async function main() {
   }
   async function pick(text) {
     await clearSelection()
-    await page.getByRole('button', { name: text, exact: true }).and(page.locator('.st-tree-title')).click()
+    await page.locator('.st-tree-title').and(page.getByTitle(text, { exact: true })).click()
     await active(text)
   }
   async function exportMarkdown(scope, mode) {
