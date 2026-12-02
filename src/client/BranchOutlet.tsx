@@ -23,7 +23,7 @@ export function BranchOutlet({ direction, count, branches, visible, counts, onTo
     onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     <button type="button" className="st-outlet" data-outlet={direction} aria-expanded={!folded}
       aria-label={label} title={label} onClick={() => onToggle(!folded)}>
-      {folded ? <><Plus size={13} aria-hidden /><span>{count}</span></> : <Minus size={13} aria-hidden />}
+      {folded ? <><Plus size={11} strokeWidth={2.2} aria-hidden /><span>{count}</span></> : <Minus size={10} strokeWidth={2.2} aria-hidden />}
     </button>
     {!folded && hidden.length > 0 && (
       <div className="st-hidden-branches nowheel" role="group" aria-label={'已收起的' + kind}>
