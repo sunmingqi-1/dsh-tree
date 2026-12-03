@@ -3,12 +3,102 @@ import { isQuoteBranch, nearestTurn, readTurn, type CanvasNode, type Material, t
 import { NativeDrafts } from './nativeDrafts'
 import { MaterialDrafts } from './materialDrafts'
 import { markdownCardTitle } from '../material.js'
+import { applyCodemapReply, extractCodemapFromMarkdown, parseCodemap, serializeCodemap } from '../codemap.js'
 import { NativeTurns, NativeInteractions } from './nativeState'
 import { bindBranchInput, sendBranchPrompt } from './branchPrompt'
 import { exportNodes, loadExportAnswers, type ExportCard } from './exportContent'
 import type { ExportMode, ExportScope } from './exportMarkdown'
 export interface CardNote { id: string; sessionId: string; revision: number; content: string }
+export type CodemapRequestKind = 'generate' | 'patch' | 'drilldown' | 'examples'
+type CodemapRequest = {
+  kind: CodemapRequestKind
+  label: string
+  status: 'pending' | 'done' | 'error'
+}
+
+// A generation owns its session subscription even when the user leaves the canvas.
+function waitForCodemapAnswer(source, receipt: { requestId: string; fromSeq: number }, signal: AbortSignal): Promise<string> {
+  signal.throwIfAborted()
+  return new Promise((resolve, reject) => {
+    let nextSeq = receipt.fromSeq
+    let startSeq: number | undefined
+    let turn: number | undefined
+    let unsubscribe = () => {}
+    const cleanup = () => { unsubscribe(); signal.removeEventListener('abort', abort) }
+    const abort = () => { cleanup(); reject(new Error('调用图任务已关闭')) }
+    const read = () => {
+      const entries = source.getSnapshot().entries
+      let first = entries.length
+      while (first && entries[first - 1].event.seq >= nextSeq) first--
+      for (let i = first; i < entries.length; i++) {
+        const { type, event } = entries[i]
+        if (type === 'transient') continue
+        nextSeq = event.seq + 1
+        if (event.type === 'turn/start' && event.data.requestId === receipt.requestId) {
+          startSeq = event.seq
+          turn = event.data.turn
+        }
+        if (startSeq === undefined || event.type !== 'turn/end' || event.data.turn !== turn) continue
+        cleanup()
+        if (event.data.reason.kind === 'completed') resolve(readTurn(entries, receipt.requestId, startSeq).answer)
+        else reject(new Error(event.data.reason.error?.message || '调用图生成已中止或失败'))
+        return
+      }
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    unsubscribe = source.subscribe(read)
+    read()
+  })
+}
+
 export class Study {
+  codemapJobs = new Map<string, CodemapRequest>()
+  private codemapLifetime = new AbortController()
+
+  // Older clients submitted generation as a follow-up. Reuse an unambiguous completed
+  // reply on retry so the user can recover the empty map without another model call.
+  private async previousCodemapAnswer(material: Material, parent: Turn, prompt: string) {
+    const matches = this.nodes.filter((n): n is Turn => !n.kind && n.status === 'complete' &&
+      n.parentId === parent.id && n.question === prompt && n.created >= material.created)
+    if (matches.length !== 1) return
+    const turn = matches[0]
+    const card = { node: turn, original: this.answers.get(turn.id) ?? '' }
+    if (!card.original) {
+      try { await loadExportAnswers(this.ctx.sessions, [card], false) } catch { return }
+    }
+    const reply = extractCodemapFromMarkdown(card.original)
+    if (reply?.kind === 'full' && Array.isArray(reply.data.nodes) && reply.data.nodes.some(n => typeof n?.id === 'string' && n.id.trim())) return card.original
+  }
+
+  async requestCodemap(material: Material, parent: Turn, prompt: string, kind: CodemapRequestKind, label: string, targetId?: string) {
+    if (this.codemapJobs.get(material.id)?.status === 'pending') return
+    const job: CodemapRequest = { kind, label, status: 'pending' }
+    this.codemapJobs.set(material.id, job)
+    this.emit()
+    try {
+      if (parent.sessionId !== material.sessionId || parent.endSeq == null) throw new Error('调用图的来源问答不可用')
+      const previous = kind === 'generate' ? await this.previousCodemapAnswer(material, parent, prompt) : undefined
+      const answer = previous ?? await this.ctx.sessions.using(material.sessionId, { source: 'studyTree.codemap' }, async ref => {
+        const binding = await ref.ready
+        const receipt = await this.call('startCodemap', { request: { sessionId: material.sessionId, materialId: material.id, prompt } })
+        await binding.session.loadThrough(receipt.fromSeq)
+        return waitForCodemapAnswer(binding.eventSource, receipt, this.codemapLifetime.signal)
+      })
+      const current = this.nodes.find(n => n.id === material.id && n.kind === 'codemap') as Material | undefined
+      if (!current) throw new Error('调用图已移除')
+      const draft = this.materialDrafts.read(current)
+      const next = applyCodemapReply(parseCodemap(draft.content, draft.question), answer, job.kind, targetId)
+      this.materialDrafts.edit(current, { content: serializeCodemap(next) })
+      await this.materialDrafts.flush(current)
+      job.status = 'done'
+      job.label = job.kind === 'generate' ? `已生成 ${next.nodes.length} 个函数节点` : '已定点更新调用图'
+    } catch (err) {
+      job.status = 'error'
+      job.label = err instanceof Error ? err.message : '调用图更新失败'
+    }
+    this.emit()
+  }
+
   notes = new Map<string, CardNote>()
   finalAnswers = new Map<string, string>()
   noteDrafts = new MaterialDrafts<CardNote>(async note => {
@@ -33,8 +123,10 @@ export class Study {
     }
     return false
   }
-  materialDrafts = new MaterialDrafts(node => this.saveMaterial(node.kind === 'markdown'
-    ? { ...node, question: markdownCardTitle(node.content) } : node), error => {
+  materialDrafts = new MaterialDrafts(node => this.saveMaterial(
+    node.kind === 'markdown' ? { ...node, question: markdownCardTitle(node.content) }
+      : node.kind === 'codemap' ? { ...node, question: parseCodemap(node.content, node.question).title }
+        : node), error => {
     this.error = error.message
     this.emit()
   })
@@ -386,7 +478,19 @@ export class Study {
     return saved as Turn
   }
   async saveMaterial(n: Material) {
-    const saved = await this.call('saveMaterial', { request: n })
+    const saved = await this.call('saveMaterial', { request: n }).catch(error => {
+      if (n.kind === 'codemap' && error instanceof Error) {
+        let issues
+        try { issues = JSON.parse(error.message) } catch { throw error }
+        if (Array.isArray(issues) && issues.some(issue =>
+          issue?.code === 'invalid_value' && issue.path?.length === 1 && issue.path[0] === 'kind'
+          && Array.isArray(issue.values) && issue.values.includes('markdown') && issue.values.includes('code')
+          && !issue.values.includes('codemap'))) {
+          throw new Error('当前运行的学习树插件后端尚不支持调用图。请在 DSH 插件管理器中应用新版插件后重试。', { cause: error })
+        }
+      }
+      throw error
+    })
     this.merge(saved)
     this.emit()
     return saved as Material
@@ -430,6 +534,7 @@ export class Study {
     // Rewriting the root starts another independent tree with empty history.
     const sessionId = parent?.sessionId || await this.ctx.sessions.create({ workspaceId: this.workspaceId })
     this.follow(sessionId)
+    let submitted: { id: string; requestId: string } | undefined
     await this.ctx.sessions.using(sessionId, { source: 'studyTree' }, async ref => {
       const binding = await ref.ready
       const id = crypto.randomUUID()
@@ -441,7 +546,9 @@ export class Study {
       await sendBranchPrompt(this, sessionId, binding.session, handle, {
         parentSeq: parent?.boundarySeq ?? parent?.endSeq ?? null, metadata: meta, material, onRequest: this.onSubmission(id),
       }, [{ type: 'text', text }])
+      submitted = { id, requestId: handle.requestId }
     })
+    return submitted
   }
   observe(turns: Turn[], path: Turn[]) {
     const wanted = new Set(turns.map((n) => n.id))
@@ -466,11 +573,13 @@ export class Study {
     }
   }
   watch(n: Turn) {
+    if (n.status === 'failed' && n.endSeq === null) {
+      return
+    }
     if (
       this.closing ||
       !n.sessionId ||
       !n.requestId ||
-      (n.status === 'failed' && n.endSeq === null) ||
       this.watches.has(n.id) ||
       (this.answers.has(n.id) && n.endSeq !== null)
     )
@@ -590,6 +699,7 @@ export class Study {
   }
   dispose() {
     this.closing = true
+    this.codemapLifetime.abort()
     this.titleCandidates.clear()
     this.stopFollowing()
     this.composers.dispose()

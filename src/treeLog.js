@@ -166,6 +166,7 @@ export class TreeLog {
 
   addQuestion(data) {
     const start = this.opening.data
+    if (start.metadata?.studyTree?.codemapId) return
     const source = data.source
     if (!source?.rpcId || source.kind && source.kind !== 'user' || start.requestId && start.requestId !== source.rpcId) return
     const meta = start.metadata?.studyTree || {}

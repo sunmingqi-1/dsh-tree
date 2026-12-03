@@ -48,9 +48,9 @@ const materialRequest = z.object({
   id: z.string().uuid(),
   sessionId: z.string().min(1),
   parentId: id,
-  kind: z.enum(['markdown', 'code']),
+  kind: z.enum(['markdown', 'code', 'codemap']),
   question: z.string().trim().min(1).max(120),
-  content: z.string().max(64_000),
+  content: z.string().max(128_000),
   language: z.string().max(32).regex(/^[\w+#.\-]*$/).optional(),
   revision: z.number().int().nonnegative(),
   mark: z.enum(Object.keys(nodeMarks)).nullable().optional(),
@@ -120,6 +120,31 @@ class StudyTreeRemote extends TypertRemoteService {
     return { prepared: true }
   }
 
+  async startCodemap(input) {
+    const request = z.object({ sessionId: z.string().min(1), materialId: id,
+      prompt: z.string().trim().min(1).max(256_000) }).parse(input)
+    this.checkPromptAccess(request)
+    const found = await this.ctx.sessionController.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    this.ctx.invocation?.signal?.throwIfAborted()
+    this.checkPromptAccess(request)
+    const { agent } = found
+    const log = liveLog(agent.session)
+    const material = log.nodes.get(request.materialId)
+    const parent = material && log.nearestTurn(material)
+    if (material?.kind !== 'codemap' || log.hiddenIds().has(material.id) || parent?.endSeq == null)
+      throw new Error('调用图或其来源问答不可用')
+    const requestId = randomUUID()
+    const fromSeq = agent.session.seq
+    agent.followup(createUserMessage({
+      content: [{ type: 'text', text: request.prompt }],
+      source: { kind: 'study-tree-codemap', rpcId: requestId },
+      turnParent: { parentSeq: parent.boundarySeq ?? parent.endSeq, requestId,
+        metadata: { studyTree: { codemapId: material.id } } },
+    }))
+    return { requestId, fromSeq }
+  }
+
   async retryTurn(input) {
     const request = z.object({ sessionId: z.string().min(1), id,
       endSeq: z.number().int().nonnegative() }).parse(input)
@@ -175,11 +200,20 @@ class StudyTreeRemote extends TypertRemoteService {
     return saved
   }
 
+  async resolveTreeSession(sessionId) {
+    const live = this.ctx.sessions.get(sessionId)
+    if (live) return live
+    const found = await this.ctx.sessionController.resolveAgent(sessionId)
+    if ('error' in found) throw found.error
+    return found.agent.session
+  }
+
   async saveNote(input) {
     const next = z.object({ id, sessionId: z.string().min(1), revision: z.number().int().nonnegative(),
       content: z.string() }).parse(input)
     this.checkPromptAccess(next)
-    const session = this.ctx.sessions.get(next.sessionId)
+    const session = await this.resolveTreeSession(next.sessionId)
+    this.checkPromptAccess(next)
     if (!session?.isTree) throw new Error('学习树会话尚未就绪')
     const log = liveLog(session), turn = log.nodes.get(next.id)
     if (!turn || turn.kind || turn.endSeq == null || log.hiddenIds().has(next.id)) throw new Error('这张回答卡片暂时无法编辑笔记')
@@ -203,7 +237,8 @@ class StudyTreeRemote extends TypertRemoteService {
   async saveMaterial(input) {
     const next = materialRequest.parse(input)
     this.checkPromptAccess(next)
-    const session = this.ctx.sessions.get(next.sessionId)
+    const session = await this.resolveTreeSession(next.sessionId)
+    this.checkPromptAccess(next)
     if (!session?.isTree) throw new Error('学习树会话尚未就绪')
     const log = liveLog(session)
     const parent = log.nodes.get(next.parentId)
@@ -441,7 +476,7 @@ export async function apply(ctx, { learningGuidePath } = {}) {
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
-    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'retryTurn', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
+    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'startCodemap', 'retryTurn', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
       id: 'dsh-study-tree#studyTree/' + method,
       service: serviceKey,
       namespace: serviceKey,

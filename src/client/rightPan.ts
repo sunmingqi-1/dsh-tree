@@ -3,8 +3,8 @@ import type { Viewport } from '@xyflow/react'
 type Camera = {
   getViewport: () => Viewport | undefined
   move: (view: Viewport) => void
-  start: (event: PointerEvent) => void
-  end: (view: Viewport) => void
+  start?: (event: PointerEvent) => void
+  end?: (view: Viewport) => void
 }
 
 export function bindRightPan(surface: HTMLElement, camera: Camera) {
@@ -32,7 +32,7 @@ export function bindRightPan(surface: HTMLElement, camera: Camera) {
       suppressMenuUntil = win.performance.now() + 500
       surface.removeAttribute('data-right-panning')
       if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id)
-      camera.end(view)
+      camera.end?.(view)
     }
   }
   const down = (event: PointerEvent) => {
@@ -56,7 +56,7 @@ export function bindRightPan(surface: HTMLElement, camera: Camera) {
       gesture.startView = view
       surface.setPointerCapture(event.pointerId)
       surface.setAttribute('data-right-panning', '')
-      camera.start(event)
+      camera.start?.(event)
     }
     event.preventDefault()
     event.stopPropagation()

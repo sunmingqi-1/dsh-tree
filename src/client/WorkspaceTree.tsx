@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { ChevronRight, GitBranch, Plus, PanelRightClose, Code2, FileText } from 'lucide-react'
+import { ChevronRight, GitBranch, Plus, PanelRightClose, Code2, FileText, Workflow } from 'lucide-react'
 import { pathTo } from './tree'
 import { isFolded, setBranchFolds, useBranchFolds } from './branchFolds'
 import { nodeMarks } from '../nodeMarks.js'
@@ -132,7 +132,7 @@ export function WorkspaceTree({
             >
               {hasChildren ? (
                 <ChevronRight size={13} style={{ rotate: expanded ? '90deg' : undefined }} />
-              ) : turn.kind === 'code' ? <Code2 size={12} /> : turn.kind === 'markdown' ? <FileText size={12} /> : (
+              ) : turn.kind === 'code' ? <Code2 size={12} /> : turn.kind === 'codemap' ? <Workflow size={12} /> : turn.kind === 'markdown' ? <FileText size={12} /> : (
                 <GitBranch size={12} />
               )}
             </button>

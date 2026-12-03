@@ -116,6 +116,22 @@ http
         res.end()
         return
       }
+      const examples = all.includes('只补全节点 a 的输入输出样例')
+      if (all.includes('QA_CODEMAP') && (examples || all.includes('函数骨架代码与调用关系图'))) {
+        await chunks(['```json', JSON.stringify(examples ? {
+          upsertNodes: [{ id: 'a', params: [{ name: 'profile', value: { mode: 'web' } }], returnName: 'host', returns: { port: 3080 } }],
+        } : {
+          nodes: [
+            { id: 'a', symbol: 'loadProfile()', body: [{ id: 'call', code: 'return startHost(' + 'profile, '.repeat(30) + 'lastArgument)' }] },
+            { id: 'b', symbol: 'startHost()' },
+          ],
+          edges: [{ source: 'a', sourceLine: 'call', target: 'b' }],
+        }), '```'].join('\n'))
+        emit('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 64 } })
+        emit('message_stop', {})
+        res.end()
+        return
+      }
       if (all.includes('卡片提问验收') && !used('ask_user_question')) {
         await tool('ask_user_question', {
           questions: [

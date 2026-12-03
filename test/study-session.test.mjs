@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { build } from 'esbuild'
 import { fileURLToPath } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import SessionStore from '../src/host/sessionStore.js'
+import { apply as mountStudyTree } from '../src/host/index.js'
+import { TreeLog } from '../src/treeLog.js'
 import { rc5Shell } from './rc5-composer.mjs'
 
 const bundle = await build({ entryPoints: [fileURLToPath(new URL('../src/client/study.ts', import.meta.url))],
@@ -302,4 +307,100 @@ test('侧栏展开另一棵树共享命名队列，离屏行和已离开的画�
   await tick()
   assert.deepEqual(calls, [root.id, visible.id])
   assert.equal(study.titleFor(visible), '短标题 ' + visible.id)
+})
+
+test('生成与钻取走宿主专用回合，返回画布后结果写回资料，日志回放也没有额外追问', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  const session = ctx.sessions.create('codemap-test')
+  ctx.sessions.declareStudyTree(session)
+  const parentId = crypto.randomUUID()
+  session.append('turn/start', { turn: 1, parentSeq: null, requestId: 'root', metadata: { studyTree: { id: parentId } } })
+  session.append('user/message', createUserMessage({ source: { kind: 'user', rpcId: 'root' }, content: [{ type: 'text', text: 'Q' }] }), { surfaceOp: 'append' })
+  const boundary = session.append('turn/end', { turn: 1, reason: { kind: 'completed' } }).seq
+  const queued = []
+  const agent = { session, followup: message => queued.push(message) }
+  ctx.provide('sessionController', { resolveAgent: async () => ({ agent }) })
+  ctx.provide('storageDomain', { open: async () => ({ table: () => new Map(), close() {} }) })
+  ctx.provide('typert', { register() {}, lookups: { register() {} } })
+  await mountStudyTree(ctx)
+  const parent = { id: parentId, sessionId: session.id, endSeq: boundary }
+  const map = await ctx.studyTree.saveMaterial({ id: crypto.randomUUID(), kind: 'codemap', parentId, sessionId: session.id,
+    question: 'Demo', content: '{"nodes":[]}', revision: 0, anchor: null })
+  const listeners = new Set()
+  const replay = () => {
+    const log = new TreeLog(session.id)
+    for (const event of session.snapshotEvents()) log.append(event)
+    return log
+  }
+  const binding = { session: { loadThrough: async () => {} }, eventSource: {
+    getSnapshot: () => ({ entries: session.snapshotEvents().map(event => ({ type: 'event', event })) }),
+    subscribe: f => { listeners.add(f); return () => listeners.delete(f) },
+  } }
+  const study = new Study({ sessions: { using: (_id, _opts, operation) => operation({ ready: Promise.resolve(binding) }) } })
+  study.call = (method, { request }) => ctx.studyTree[method](request)
+  study.merge(parent)
+  study.merge(map)
+  for (const [i, kind] of ['generate', 'drilldown'].entries()) {
+    const run = study.requestCodemap(map, parent, 'prompt', kind, '生成中')
+    await study.requestCodemap(map, parent, 'prompt', kind, '生成中')
+    await tick()
+    assert.equal(queued.length, i + 1)
+    const message = queued[i]
+    assert.equal(message.turnParent.parentSeq, boundary)
+    const turn = i + 2
+    session.append('turn/start', { turn, ...message.turnParent })
+    session.append('user/message', message, { surfaceOp: 'append' })
+    assert.equal(replay().nodes.size, 2)
+    for (const notify of listeners) notify()
+    study.observe([], [])
+    if (i) {
+      const latest = study.nodes.find(n => n.id === map.id)
+      const doc = JSON.parse(latest.content)
+      doc.nodes[0].note = '手动编辑'
+      study.materialDrafts.edit(latest, { content: JSON.stringify(doc) })
+    }
+    const data = i ? { upsertNodes: [{ id: 'b' }], upsertEdges: [{ source: 'a', target: 'b' }] } : { nodes: [{ id: 'a' }], edges: [] }
+    const answer = ['说明', '```json', JSON.stringify(data), '```'].join('\n')
+    session.append('assistant/message', { turn, message: { content: [{ type: 'text', text: answer }] } }, { surfaceOp: 'append' })
+    session.append('turn/end', { turn, reason: { kind: 'completed' } })
+    for (const notify of listeners) notify()
+    await run
+    assert.equal(study.codemapJobs.get(map.id).status, 'done', study.codemapJobs.get(map.id).label)
+    assert.equal(listeners.size, 0)
+    const log = replay()
+    assert.deepEqual([...log.nodes.keys()], [parentId, map.id])
+    const saved = JSON.parse(log.nodes.get(map.id).content)
+    assert.equal(saved.nodes.length, i + 1)
+    if (i) {
+      assert.equal(saved.nodes[0].note, '手动编辑')
+      assert.equal(saved.edges.length, 1)
+    }
+  }
+  study.dispose()
+})
+
+test('旧版生成留下的完整回复可直接恢复到空图', async () => {
+  const study = new Study({})
+  const parent = { id: 'p', sessionId: 's', endSeq: 3 }
+  const map = { id: 'map', parentId: 'p', kind: 'codemap', content: '{}', question: 'map', sessionId: 's', created: 1 }
+  const reply = { id: 'old', parentId: 'p', status: 'complete', question: '原始生成指令', created: 2 }
+  study.nodes = [parent, map, reply]
+  study.answers.set('old', ['```json', '{"nodes":[{"id":"recovered"}]}', '```'].join('\n'))
+  study.saveMaterial = async next => Object.assign(map, next)
+  await study.requestCodemap(map, parent, reply.question, 'generate', '生成中')
+  assert.equal(study.codemapJobs.get(map.id).status, 'done')
+  assert.equal(JSON.parse(map.content).nodes[0].id, 'recovered')
+  study.dispose()
+})
+
+test('旧宿主拒绝调用图类型时提示应用新版插件，其他保存错误原样报告', async () => {
+  const study = new Study({})
+  const issues = [{ code: 'invalid_value', path: ['kind'], values: ['markdown', 'code'] }]
+  study.call = async () => { throw new Error(JSON.stringify(issues)) }
+  await assert.rejects(study.saveMaterial({ kind: 'codemap' }), /应用新版插件/)
+  await assert.rejects(study.saveMaterial({ kind: 'markdown' }), { message: JSON.stringify(issues) })
+  issues[0].path = ['mark']
+  await assert.rejects(study.saveMaterial({ kind: 'codemap' }), { message: JSON.stringify(issues) })
+  study.dispose()
 })
