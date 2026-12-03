@@ -1,18 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="tile" x2="1" y2="1">
-      <stop stop-color="#253b83"/>
-      <stop offset="1" stop-color="#131b3c"/>
+    <linearGradient id="st-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1d2230"/>
+      <stop offset="100%" stop-color="#0f1219"/>
     </linearGradient>
-    <linearGradient id="branch" x2="1" y2="1">
-      <stop stop-color="#f1f5ff"/>
-      <stop offset="1" stop-color="#88abff"/>
+    <linearGradient id="st-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="st-stem" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#6e96ff"/>
+      <stop offset="100%" stop-color="#e8efff"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="17" fill="url(#tile)"/>
-  <rect x="2.5" y="2.5" width="59" height="59" rx="16.5" fill="none" stroke="#9ab3ff" stroke-opacity=".35"/>
-  <path d="M32 44V33m0 0c0-5-2-7-6-9l-8-4m14 13c0-5 2-7 6-9l8-4" fill="none" stroke="url(#branch)" stroke-linecap="round" stroke-width="3.5"/>
-  <rect x="26" y="40" width="12" height="12" rx="4" fill="#8aaeff"/>
-  <rect x="12" y="14" width="12" height="12" rx="4" fill="#f2f5ff"/>
-  <rect x="40" y="14" width="12" height="12" rx="4" fill="#a9eddb"/>
+  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#st-bg)"/>
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke="url(#st-rim)" stroke-width="1.5"/>
+  <!-- Precision branching call-graph / study-tree paths -->
+  <path d="M21 44 V22" fill="none" stroke="url(#st-stem)" stroke-width="3.6" stroke-linecap="round"/>
+  <path d="M21 36 C21 29, 27 29, 34 29 H41" fill="none" stroke="#85a8ff" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M21 44 C21 44, 30 44, 34 44 H41" fill="none" stroke="#6e96ff" stroke-opacity="0.55" stroke-width="2.6" stroke-linecap="round"/>
+  <!-- Nodes: Root (bottom-left), Primary branch (top-left), Call target (mid-right), Leaf (bottom-right) -->
+  <circle cx="21" cy="44" r="5" fill="#6e96ff"/>
+  <circle cx="21" cy="20" r="5.5" fill="#f3f6ff"/>
+  <rect x="38" y="23.5" width="11" height="11" rx="3.5" fill="#5eead4"/>
+  <circle cx="43.5" cy="44" r="3.6" fill="#9fb9ff" fill-opacity="0.85"/>
 </svg>

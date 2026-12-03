@@ -3015,3 +3015,38 @@ div:has(> div > [data-slot='conversation.hero.options'] > .st-native-start) {
 }
 .cm-detail-section .cm-body-editor { min-height: 6em; resize: vertical; }
 .cm-inspector-head, .cm-inspector-foot { flex-shrink: 0; }
+
+/* Sidebar Brand Override */
+.st-brand-mark {
+  display: block;
+  flex: none;
+}
+.st-brand-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  user-select: none;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+}
+.st-brand-title {
+  font-size: 15px;
+  font-weight: 660;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  color: var(--dsw-alias-label-primary);
+  white-space: nowrap;
+}
+.st-brand-badge {
+  flex: none;
+  padding: 3px 5.5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--dsw-alias-label-primary) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-label-primary) 15%, transparent);
+  color: var(--dsw-alias-label-secondary, var(--dsw-alias-label-primary));
+  font-size: 9.5px;
+  font-weight: 680;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  white-space: nowrap;
+}

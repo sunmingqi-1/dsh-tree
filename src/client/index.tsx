@@ -24,6 +24,56 @@ export const inject = [
   'conversation',
   'uiConversation',
 ]
+function StudyBrandMark({ size = 24 }: { size?: number }) {
+  const uid = React.useId()
+  const bgId = `${uid}-bg`
+  const rimId = `${uid}-rim`
+  const stemId = `${uid}-stem`
+  return (
+    <svg
+      className="st-brand-mark"
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 64 64"
+      width={size}
+      height={size}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#1d2230" />
+          <stop offset="100%" stopColor="#0f1219" />
+        </linearGradient>
+        <linearGradient id={rimId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0.05" />
+        </linearGradient>
+        <linearGradient id={stemId} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0%" stopColor="#6e96ff" />
+          <stop offset="100%" stopColor="#e8efff" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="16" fill={`url(#${bgId})`} />
+      <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="15.25" fill="none" stroke={`url(#${rimId})`} strokeWidth="1.5" />
+      <path d="M21 44 V22" fill="none" stroke={`url(#${stemId})`} strokeWidth="3.6" strokeLinecap="round" />
+      <path d="M21 36 C21 29, 27 29, 34 29 H41" fill="none" stroke="#85a8ff" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M21 44 C21 44, 30 44, 34 44 H41" fill="none" stroke="#6e96ff" strokeOpacity="0.55" strokeWidth="2.6" strokeLinecap="round" />
+      <circle cx="21" cy="44" r="5" fill="#6e96ff" />
+      <circle cx="21" cy="20" r="5.5" fill="#f3f6ff" />
+      <rect x="38" y="23.5" width="11" height="11" rx="3.5" fill="#5eead4" />
+      <circle cx="43.5" cy="44" r="3.6" fill="#9fb9ff" fillOpacity="0.85" />
+    </svg>
+  )
+}
+
+function StudyBrandName() {
+  return (
+    <span className="st-brand-name">
+      <span className="st-brand-title">Study Tree</span>
+      <span className="st-brand-badge">CODEMAP</span>
+    </span>
+  )
+}
+
 export function apply(ctx) {
   const study = new Study(ctx)
   ctx.effect(() => () => study.dispose())
@@ -39,6 +89,18 @@ export function apply(ctx) {
     window.addEventListener('focus', refresh)
     return () => window.removeEventListener('focus', refresh)
   })
+  ctx.slots.inject('sidebar.brand.mark', () =>
+    ctx.slots.register(
+      { name: 'sidebar.brand.mark', id: 'dsh-study-tree.brand-mark', priority: -100 },
+      StudyBrandMark,
+    ),
+  )
+  ctx.slots.inject('sidebar.brand.name', () =>
+    ctx.slots.register(
+      { name: 'sidebar.brand.name', id: 'dsh-study-tree.brand-name', priority: -100 },
+      StudyBrandName,
+    ),
+  )
   ctx.slots.inject('shell.overlay', () =>
     ctx.slots.register({ name: 'shell.overlay', id: 'dsh-study-tree.styles' }, (props) => (
       <>
