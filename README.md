@@ -7,10 +7,16 @@
 <p align="center"><strong>Turn linear DeepSeek Harness sessions into trees and build Knowledge Maps and Code Maps.</strong></p>
 
 <p align="center">
-  <a href="README.zh.md">简体中文</a> · English · <a href="#install">Install</a> · <a href="https://awesome-dsh-plugin.com/p/sunmingqi-1/dsh-tree/">Plugin Marketplace</a> · <a href="LICENSE">MIT</a>
+  <a href="https://awesome-dsh-plugin.com/p/sunmingqi-1/dsh-tree/"><img src="https://img.shields.io/badge/DSH-Plugin_Marketplace-4F64AD?style=flat-square" alt="DSH Plugin Marketplace" /></a>
+  <a href="https://github.com/sunmingqi-1/dsh-tree/stargazers"><img src="https://img.shields.io/github/stars/sunmingqi-1/dsh-tree?style=flat-square&amp;logo=github&amp;color=B58138" alt="GitHub stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2F8069?style=flat-square" alt="MIT License" /></a>
 </p>
 
-## Knowledge Map
+<p align="center">
+  <a href="README.zh.md">简体中文</a> · English · <a href="#install">📦 Install</a>
+</p>
+
+## 🌿 Knowledge Map
 
 The first answer about a new topic often introduces unfamiliar ideas. Select a passage, open a branch from it, and return to the original answer when you are ready to continue. Branches can fork again, and each detour keeps a link to its source.
 
@@ -20,7 +26,7 @@ The first answer about a new topic often introduces unfamiliar ideas. Select a p
 - **Keep study materials next to the question.** Organize Q&A, editable notes, Markdown, and code cards along branches. Export the current path as Markdown when you want to review it elsewhere.
 - **One session file holds the entire tree.** Conversation turns, materials, and parent links are appended to the same session log. Reopening the session reconstructs the tree, and following up from an older card inherits the conversation history along its ancestor path.
 
-## Code Map
+## 🧩 Code Map
 
 Suppose you are reading `selectIntervals()` and want to understand why it sorts intervals before choosing them. Create a **Code Map** from the question card, then tell the AI which entry point or question to trace. The map opens within the same study tree.
 
@@ -36,7 +42,7 @@ Suppose you are reading `selectIntervals()` and want to understand why it sorts 
 
 From the [dsh-tree GitHub repository](https://github.com/sunmingqi-1/dsh-tree), choose the published build in the DSH Plugin Marketplace or clone the source and install it locally. Both paths work with DSH Web and Desktop.
 
-### Install from the Plugin Marketplace
+### 🛍️ Install from the Plugin Marketplace
 
 1. In DSH, open **Plugins → Plugin Marketplace → Discover** and search for `dsh-tree`.
 2. Select the listing by **`sunmingqi-1`**, click **Install**, and follow the prompts to enable it.
@@ -48,7 +54,7 @@ If the marketplace tab is missing, install and enable `dshmarket` from **Plugins
 
 The current marketplace build predates Code Map support. Use the local installation below to try the Code Map shown here.
 
-### Clone and install locally
+### 🛠️ Clone and install locally
 
 ```sh
 git clone https://github.com/sunmingqi-1/dsh-tree.git
@@ -74,10 +80,10 @@ dsh plugin --profile web add "link:$((Resolve-Path .).Path.Replace('\', '/'))"
 
 Reopen DSH after installation. For the default web profile, run `dsh web`.
 
-## Acknowledgments
+## 🙌 Acknowledgments
 
 Thanks to the DeepSeek team for open-sourcing DeepSeek Harness, which provides the session and plugin foundation for Study Tree.
 
-## License
+## 📄 License
 
 Study Tree is open source under the [MIT License](LICENSE). See [runtime/NOTICE](runtime/NOTICE) for bundled runtime components and their licenses.
