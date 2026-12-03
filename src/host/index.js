@@ -120,6 +120,31 @@ class StudyTreeRemote extends TypertRemoteService {
     return { prepared: true }
   }
 
+  async startCodemap(input) {
+    const request = z.object({ sessionId: z.string().min(1), materialId: id,
+      prompt: z.string().trim().min(1).max(256_000) }).parse(input)
+    this.checkPromptAccess(request)
+    const found = await this.ctx.sessionController.resolveAgent(request.sessionId)
+    if ('error' in found) throw found.error
+    this.ctx.invocation?.signal?.throwIfAborted()
+    this.checkPromptAccess(request)
+    const { agent } = found
+    const log = liveLog(agent.session)
+    const material = log.nodes.get(request.materialId)
+    const parent = material && log.nearestTurn(material)
+    if (material?.kind !== 'codemap' || log.hiddenIds().has(material.id) || parent?.endSeq == null)
+      throw new Error('调用图或其来源问答不可用')
+    const requestId = randomUUID()
+    const fromSeq = agent.session.seq
+    agent.followup(createUserMessage({
+      content: [{ type: 'text', text: request.prompt }],
+      source: { kind: 'study-tree-codemap', rpcId: requestId },
+      turnParent: { parentSeq: parent.boundarySeq ?? parent.endSeq, requestId,
+        metadata: { studyTree: { codemapId: material.id } } },
+    }))
+    return { requestId, fromSeq }
+  }
+
   async retryTurn(input) {
     const request = z.object({ sessionId: z.string().min(1), id,
       endSeq: z.number().int().nonnegative() }).parse(input)
@@ -451,7 +476,7 @@ export async function apply(ctx, { learningGuidePath } = {}) {
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
-    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'retryTurn', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
+    invocations: ['list', 'save', 'generateTitle', 'preparePrompt', 'startCodemap', 'retryTurn', 'saveMaterial', 'readMaterial', 'setBranchDeleted', 'saveNote', 'readNote'].map((method) => ({
       id: 'dsh-study-tree#studyTree/' + method,
       service: serviceKey,
       namespace: serviceKey,

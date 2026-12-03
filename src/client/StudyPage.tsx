@@ -1211,6 +1211,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         <main>
           {showingCodemap ? (
             <CodemapView
+              key={showingCodemap.id}
               study={study}
               material={showingCodemap}
               treeTitle={study.titleFor(treeRoot) || '学习树'}

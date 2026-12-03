@@ -13,6 +13,9 @@ export const CODEMAP_EDGE_KINDS = Object.freeze({
 })
 
 export const CODEMAP_NODE_WIDTH = 276
+export const CODEMAP_MIN_WIDTH = 192
+export const CODEMAP_NODE_HEIGHT = 224
+export const CODEMAP_MIN_HEIGHT = 112
 
 const VALID_ROLES = new Set(Object.keys(CODEMAP_ROLES))
 const VALID_EDGE_KINDS = new Set(Object.keys(CODEMAP_EDGE_KINDS))
@@ -62,7 +65,7 @@ function normalizeBody(raw, legacySteps) {
   if (typeof raw === 'string') {
     const parts = raw.replace(/\r\n/g, '\n').split('\n')
     for (let i = 0; i < parts.length; i++) {
-      const code = parts[i].replace(/\t/g, '  ').slice(0, 160)
+      const code = parts[i].replace(/\t/g, '  ')
       if (!code.trim()) continue
       const id = 'l' + (lines.length + 1)
       seen.add(id)
@@ -74,7 +77,7 @@ function normalizeBody(raw, legacySteps) {
     for (let i = 0; i < raw.length; i++) {
       const item = raw[i]
       if (typeof item === 'string') {
-        const code = item.replace(/\t/g, '  ').slice(0, 160)
+        const code = item.replace(/\t/g, '  ')
         if (!code.trim()) continue
         const id = 'l' + (lines.length + 1)
         if (!seen.has(id)) {
@@ -85,7 +88,7 @@ function normalizeBody(raw, legacySteps) {
       }
       if (!item || typeof item !== 'object') continue
       const rawCode = typeof item.code === 'string' ? item.code : (typeof item.label === 'string' ? item.label : '')
-      const code = rawCode.replace(/\t/g, '  ').slice(0, 160)
+      const code = rawCode.replace(/\t/g, '  ')
       if (!code.trim()) continue
       const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : 'l' + (lines.length + 1)
       if (seen.has(id)) continue
@@ -106,7 +109,7 @@ export function syncBodyFromText(existingBody, text) {
   const rawLines = String(text || '')
     .replace(/\r\n/g, '\n')
     .split('\n')
-    .map(l => l.replace(/\t/g, '  ').slice(0, 160))
+    .map(l => l.replace(/\t/g, '  '))
     .filter(l => l.trim().length > 0)
   const usedPrev = new Set()
   const assigned = new Array(rawLines.length).fill(null)
@@ -129,7 +132,7 @@ export function syncBodyFromText(existingBody, text) {
     }
   }
   // Pass 3: allocate fresh IDs for brand-new lines.
-  const usedIds = new Set(assigned.filter(Boolean))
+  const usedIds = new Set(prev.map(line => line.id))
   let nextNum = 1
   return rawLines.map((code, i) => {
     let id = assigned[i]
@@ -148,19 +151,24 @@ export function nodeLines(node) {
   return []
 }
 
+function exampleText(value) {
+  if (typeof value === 'string') return value.trim()
+  return value === undefined ? '' : JSON.stringify(value, null, 2)
+}
+
 function normalizeParams(raw, legacyInput) {
   if (Array.isArray(raw)) {
     const list = []
     for (const item of raw) {
       if (!item || typeof item !== 'object') continue
-      const name = typeof item.name === 'string' ? item.name.trim().slice(0, 60) : ''
-      const value = typeof item.value === 'string' ? item.value.trim().slice(0, 220) : ''
+      const name = typeof item.name === 'string' ? item.name.trim() : ''
+      const value = exampleText(item.value)
       if (name || value) list.push({ name: name || 'arg', value })
     }
     if (list.length) return list
   }
   if (typeof legacyInput === 'string' && legacyInput.trim()) {
-    return [{ name: 'in', value: legacyInput.trim().slice(0, 220) }]
+    return [{ name: 'in', value: legacyInput.trim() }]
   }
   return []
 }
@@ -169,16 +177,14 @@ function normalizeNode(raw) {
   if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string' || !raw.id.trim()) return null
   const id = raw.id.trim()
   const role = VALID_ROLES.has(raw.role) ? raw.role : 'call'
-  const symbol = typeof raw.symbol === 'string' && raw.symbol.trim() ? raw.symbol.trim().slice(0, 100) : ''
+  const symbol = typeof raw.symbol === 'string' && raw.symbol.trim() ? raw.symbol.trim() : ''
   const title = typeof raw.title === 'string' && raw.title.trim() ? raw.title.trim().slice(0, 100) : (symbol || id)
-  const owner = typeof raw.owner === 'string' && raw.owner.trim() ? raw.owner.trim().slice(0, 80) : ''
+  const owner = typeof raw.owner === 'string' && raw.owner.trim() ? raw.owner.trim() : ''
   const line = Number.isInteger(raw.line) && raw.line > 0 ? raw.line : undefined
   const pos = raw.position && Number.isFinite(raw.position.x) && Number.isFinite(raw.position.y)
     ? { x: Math.round(raw.position.x), y: Math.round(raw.position.y) } : undefined
   const params = normalizeParams(raw.params, raw.input)
-  const returns = typeof raw.returns === 'string' && raw.returns.trim()
-    ? raw.returns.trim().slice(0, 240)
-    : (typeof raw.output === 'string' && raw.output.trim() ? raw.output.trim().slice(0, 240) : '')
+  const returns = exampleText(raw.returns) || exampleText(raw.output)
   const steps = normalizeSteps(raw.steps)
   const body = raw.body !== undefined ? normalizeBody(raw.body) : []
   return {
@@ -187,10 +193,13 @@ function normalizeNode(raw) {
     title,
     ...(symbol ? { symbol } : {}),
     ...(owner ? { owner } : {}),
-    ...(typeof raw.file === 'string' && raw.file.trim() ? { file: raw.file.trim().slice(0, 260) } : {}),
+    ...(typeof raw.file === 'string' && raw.file.trim() ? { file: raw.file.trim() } : {}),
     ...(line !== undefined ? { line } : {}),
     ...(params.length ? { params } : {}),
+    ...(typeof raw.returnName === 'string' && raw.returnName.trim() ? { returnName: raw.returnName.trim() } : {}),
     ...(returns ? { returns } : {}),
+    ...(Number.isFinite(raw.width) ? { width: Math.max(CODEMAP_MIN_WIDTH, Math.round(raw.width)) } : {}),
+    ...(Number.isFinite(raw.height) ? { height: Math.max(CODEMAP_MIN_HEIGHT, Math.round(raw.height)) } : {}),
     ...(body.length ? { body } : {}),
     ...(steps.length ? { steps } : {}),
     ...(typeof raw.note === 'string' && raw.note.trim() ? { note: raw.note.trim().slice(0, 600) } : {}),
@@ -209,7 +218,7 @@ function normalizeEdge(raw, nodeMap) {
   const rawAnchor = typeof raw.sourceLine === 'string' && raw.sourceLine.trim()
     ? raw.sourceLine.trim()
     : (typeof raw.sourceStep === 'string' && raw.sourceStep.trim() ? raw.sourceStep.trim() : undefined)
-  const sourceStep = rawAnchor
+  const sourceStep = rawAnchor && nodeLines(nodeMap.get(source)).some(line => line.id === rawAnchor) ? rawAnchor : undefined
   const id = typeof raw.id === 'string' && raw.id.trim()
     ? raw.id.trim()
     : `${source}${sourceStep ? ':' + sourceStep : ''}->${target}`
@@ -293,10 +302,11 @@ export function applyCodemapPatch(doc, patch) {
   const edgeMap = new Map()
   for (const edge of base.edges) {
     if (removedEdges.has(edge.id) || !nodeMap.has(edge.source) || !nodeMap.has(edge.target)) continue
-    edgeMap.set(edge.id, edge)
+    edgeMap.set(edge.id, normalizeEdge(edge, nodeMap))
   }
   for (const incoming of Array.isArray(patch.upsertEdges) ? patch.upsertEdges : []) {
-    const normalized = normalizeEdge(incoming, nodeMap)
+    const existing = typeof incoming?.id === 'string' ? edgeMap.get(incoming.id.trim()) : undefined
+    const normalized = normalizeEdge(existing ? { ...existing, ...incoming } : incoming, nodeMap)
     if (normalized) edgeMap.set(normalized.id, normalized)
   }
   return {
@@ -315,11 +325,21 @@ export function removeCodemapNode(doc, nodeId, reconnect = false) {
   const outgoing = base.edges.filter(e => e.source === nodeId)
   const upsertEdges = []
   if (reconnect) {
+    const callSite = edge => JSON.stringify([edge.source, edge.sourceStep, edge.target])
+    const connected = new Set(base.edges.map(callSite))
+    const edgeIds = new Set(base.edges.map(edge => edge.id))
     for (const parent of incoming) {
       for (const child of outgoing) {
         if (parent.source !== child.target) {
+          const key = callSite({ ...parent, target: child.target })
+          if (connected.has(key)) continue
+          connected.add(key)
+          const baseId = `${parent.source}${parent.sourceStep ? ':' + parent.sourceStep : ''}->${child.target}`
+          let id = baseId
+          for (let i = 2; edgeIds.has(id); i++) id = `${baseId}#${i}`
+          edgeIds.add(id)
           upsertEdges.push({
-            id: `${parent.source}->${child.target}`,
+            id,
             source: parent.source,
             sourceStep: parent.sourceStep,
             target: child.target,
@@ -335,38 +355,142 @@ export function removeCodemapNode(doc, nodeId, reconnect = false) {
 
 export function extractCodemapFromMarkdown(text) {
   if (!text || typeof text !== 'string') return null
-  const pattern = /```(codemap-patch|codemap)\s*\r?\n([\s\S]*?)```/gi
-  let match
-  let last = null
-  while ((match = pattern.exec(text)) !== null) {
+  function decode(raw, tag) {
     try {
-      const parsed = JSON.parse(match[2].trim())
-      if (parsed && typeof parsed === 'object') {
-        last = { kind: match[1].toLowerCase() === 'codemap-patch' ? 'patch' : 'full', data: parsed }
+      const data = JSON.parse(raw.trim())
+      if (!data || Array.isArray(data) || typeof data !== 'object') return null
+      if (tag === 'codemap' || tag === 'codemap-patch')
+        return { kind: tag === 'codemap' ? 'full' : 'patch', data }
+      if (Array.isArray(data.nodes)) return { kind: 'full', data }
+      if (['upsertNodes', 'upsertEdges', 'removeNodeIds', 'removeEdgeIds'].some(key => Array.isArray(data[key])))
+        return { kind: 'patch', data }
+    } catch { /* Other code examples can accompany the requested graph. */ }
+    return null
+  }
+  let tagged = null
+  let inferred = null
+  for (const match of text.matchAll(/^ {0,3}(`{3,}|~{3,})(codemap-patch|codemap|json)?[^\S\r\n]*\r?\n([\s\S]*?)^ {0,3}\1[\t ]*\r?$/gim)) {
+    const tag = match[2]?.toLowerCase()
+    const reply = decode(match[3], tag)
+    if (reply && tag?.startsWith('codemap')) tagged = reply
+    else if (reply) inferred = reply
+  }
+  return tagged ?? inferred ?? decode(text, '')
+}
+
+export function applyCodemapReply(doc, text, kind, targetId) {
+  const reply = extractCodemapFromMarkdown(text)
+  if (!reply) throw new Error('AI 回复缺少可读取的调用图代码块')
+  if (kind === 'examples') {
+    if (!doc.nodes.some(node => node.id === targetId)) throw new Error('目标函数已移除')
+    const patch = reply.kind === 'patch' && Array.isArray(reply.data.upsertNodes)
+      && reply.data.upsertNodes.find(node => node?.id === targetId)
+    if (!patch || (!Array.isArray(patch.params) && !Object.hasOwn(patch, 'returns'))) throw new Error('回复缺少该函数的输入输出样例')
+    const examples = { id: targetId }
+    for (const key of ['params', 'returnName', 'returns']) {
+      if (Object.hasOwn(patch, key)) examples[key] = patch[key]
+    }
+    return applyCodemapPatch(doc, { upsertNodes: [examples] })
+  }
+  let next
+  if (kind === 'generate') {
+    if (doc.nodes.length) throw new Error('图中已有手动添加的节点，请使用 AI 调整')
+    if (reply.kind !== 'full') throw new Error('生成调用图需要完整的 codemap 代码块')
+    next = normalizeCodemap(reply.data, doc.title)
+    if (!next.nodes.length) throw new Error('AI 回复没有有效的函数节点')
+  } else {
+    if (reply.kind !== 'patch') throw new Error('局部修改需要 codemap-patch 补丁，原图已保留')
+    if (!['upsertNodes', 'upsertEdges', 'removeNodeIds', 'removeEdgeIds'].some(key => Array.isArray(reply.data[key]))
+      && !['title', 'focus', 'direction'].some(key => typeof reply.data[key] === 'string')) {
+      throw new Error('调用图补丁缺少可应用的修改')
+    }
+    next = applyCodemapPatch(doc, reply.data)
+  }
+  const positions = layoutCodemap(next)
+  if (kind === 'generate' || next.nodes.every(n => !n.position))
+    return { ...next, nodes: next.nodes.map(n => ({ ...n, position: positions[n.id] })) }
+
+  const placed = next.nodes.filter(n => n.position)
+  for (const node of next.nodes) {
+    if (node.position) continue
+    const parentId = next.edges.find(edge => edge.target === node.id)?.source
+    node.position = newCodemapNodePosition({ ...next, nodes: placed }, node, parentId, positions[node.id])
+    placed.push(node)
+  }
+  return next
+}
+
+// Condense mutually recursive functions before finding graph entries and layout layers.
+function callGraphLayers(nodes, outgoing) {
+  const reverse = new Map(nodes.map(n => [n.id, []]))
+  for (const [source, targets] of outgoing) {
+    for (const target of targets) reverse.get(target).push(source)
+  }
+  const visited = new Set()
+  const finished = []
+  for (const { id } of nodes) {
+    if (visited.has(id)) continue
+    const stack = [{ id, index: 0 }]
+    visited.add(id)
+    while (stack.length) {
+      const frame = stack.at(-1)
+      const targets = outgoing.get(frame.id)
+      if (frame.index === targets.length) {
+        finished.push(stack.pop().id)
+        continue
       }
-    } catch {
-      // Ignore malformed blocks and keep scanning for a valid one.
+      const child = targets[frame.index++]
+      if (!visited.has(child)) {
+        visited.add(child)
+        stack.push({ id: child, index: 0 })
+      }
     }
   }
-  return last
+  // Reverse finishing order visits the strongly connected components in topological order.
+  const component = new Map()
+  const members = []
+  for (const id of finished.reverse()) {
+    if (component.has(id)) continue
+    const group = [id]
+    members.push(group)
+    component.set(id, group)
+    for (let i = 0; i < group.length; i++) {
+      for (const parent of reverse.get(group[i])) {
+        if (component.has(parent)) continue
+        component.set(parent, group)
+        group.push(parent)
+      }
+    }
+  }
+  const depths = new Map()
+  const layer = new Map()
+  const entries = new Set(nodes.filter(n => n.role === 'entry').map(n => n.id))
+  const roots = []
+  for (const group of members) {
+    const depth = depths.get(group) ?? 0
+    if (depth === 0) roots.push(group.find(id => entries.has(id)) ?? group[0])
+    for (const id of group) {
+      layer.set(id, depth)
+      for (const target of outgoing.get(id)) {
+        const next = component.get(target)
+        if (next !== group) depths.set(next, Math.max(depths.get(next) ?? 0, depth + 1))
+      }
+    }
+  }
+  return { roots, layer }
 }
 
 export function visibleCodemapGraph(doc) {
   const outgoing = new Map()
-  const incoming = new Map()
   for (const node of doc.nodes) {
     outgoing.set(node.id, [])
-    incoming.set(node.id, [])
   }
   for (const edge of doc.edges) {
     outgoing.get(edge.source)?.push(edge.target)
-    incoming.get(edge.target)?.push(edge.source)
   }
   const byId = new Map(doc.nodes.map(n => [n.id, n]))
-  const roots = doc.nodes.filter(n => incoming.get(n.id).length === 0)
-  const startNodes = roots.length ? roots : doc.nodes.slice(0, 1)
   const visible = new Set()
-  const queue = startNodes.map(n => n.id)
+  const queue = callGraphLayers(doc.nodes, outgoing).roots
   for (let i = 0; i < queue.length; i++) {
     const id = queue[i]
     if (visible.has(id)) continue
@@ -375,10 +499,6 @@ export function visibleCodemapGraph(doc) {
     for (const next of outgoing.get(id) || []) {
       if (!visible.has(next)) queue.push(next)
     }
-  }
-  for (const node of doc.nodes) {
-    if (visible.has(node.id)) continue
-    if (incoming.get(node.id).length === 0) visible.add(node.id)
   }
   const hiddenCounts = new Map()
   for (const node of doc.nodes) {
@@ -395,7 +515,7 @@ export function visibleCodemapGraph(doc) {
   }
   return {
     nodes: doc.nodes.filter(n => visible.has(n.id)),
-    edges: doc.edges.filter(e => visible.has(e.source) && visible.has(e.target)),
+    edges: doc.edges.filter(e => visible.has(e.source) && !byId.get(e.source).collapsed && visible.has(e.target)),
     hiddenCounts,
   }
 }
@@ -442,15 +562,40 @@ export function relatedChain(doc, activeId) {
   return { upstream, downstream, edges }
 }
 
+export function codemapNodeWidth(node) {
+  return node.width ?? CODEMAP_NODE_WIDTH
+}
+
 export function estimateNodeHeight(node) {
-  const lines = node.bodyCollapsed ? 0 : nodeLines(node).length
-  const hasIo = (node.params?.length > 0 ? 1 : 0) + (node.returns ? 1 : 0)
-  const collapsedBar = node.bodyCollapsed && nodeLines(node).length > 0 ? 28 : 0
-  return 58 + (lines > 0 ? lines * 22 + 16 : collapsedBar) + (hasIo > 0 ? hasIo * 19 + 14 : 0)
+  if (node.bodyCollapsed && nodeLines(node).length) return 84
+  return node.height ?? CODEMAP_NODE_HEIGHT
+}
+
+export function newCodemapNodePosition(doc, node, parentId, fallback = { x: 40, y: 40 }) {
+  const positions = doc.nodes.some(n => !n.position) ? layoutCodemap(doc) : {}
+  const placed = doc.nodes.map(n => ({ ...n, position: n.position ?? positions[n.id] }))
+  const parent = placed.find(n => n.id === parentId)
+  const horizontal = doc.direction !== 'TB'
+  const point = parent ? {
+    x: parent.position.x + (horizontal ? codemapNodeWidth(parent) + 96 : 0),
+    y: parent.position.y + (horizontal ? 0 : estimateNodeHeight(parent) + 72),
+  } : { ...fallback }
+  const width = codemapNodeWidth(node)
+  const height = estimateNodeHeight(node)
+  placed.sort((a, b) => horizontal ? a.position.y - b.position.y : a.position.x - b.position.x)
+  for (const other of placed) {
+    const { x, y } = other.position
+    const bottom = y + estimateNodeHeight(other)
+    const right = x + codemapNodeWidth(other)
+    if (point.x >= right + 48 || point.x + width + 48 <= x || point.y >= bottom + 48 || point.y + height + 48 <= y) continue
+    if (horizontal) point.y = bottom + 48
+    else point.x = right + 48
+  }
+  return point
 }
 
 /** Deterministic layered DAG layout that respects each function card's skeleton code height. */
-export function layoutCodemap(doc, direction = doc.direction || 'LR') {
+export function layoutCodemap(doc, direction = doc.direction || 'LR', measuredHeights = new Map()) {
   const nodes = doc.nodes || []
   const edges = doc.edges || []
   if (!nodes.length) return {}
@@ -472,24 +617,7 @@ export function layoutCodemap(doc, direction = doc.direction || 'LR') {
       incoming.get(edge.target).push({ source: edge.source, stepOrder: lineIndex(byId.get(edge.source), edge.sourceStep) })
     }
   }
-  const layer = new Map()
-  const roots = nodes.filter(n => incoming.get(n.id).length === 0)
-  const queue = (roots.length ? roots : [nodes[0]]).map(n => n.id)
-  for (const id of queue) layer.set(id, 0)
-  const maxDepth = nodes.length
-  let head = 0
-  while (head < queue.length) {
-    const id = queue[head++]
-    const nextLayer = (layer.get(id) ?? 0) + 1
-    if (nextLayer >= maxDepth) continue
-    for (const target of outgoing.get(id) || []) {
-      if ((layer.get(target) ?? -1) < nextLayer) {
-        layer.set(target, nextLayer)
-        queue.push(target)
-      }
-    }
-  }
-  for (const node of nodes) if (!layer.has(node.id)) layer.set(node.id, 0)
+  const { layer } = callGraphLayers(nodes, outgoing)
   const groups = new Map()
   for (const node of nodes) {
     const depth = layer.get(node.id)
@@ -515,38 +643,41 @@ export function layoutCodemap(doc, direction = doc.direction || 'LR') {
 
   const horizontal = direction !== 'TB'
   const gapX = 96
-  const gapY = 36
-  const positions = {}
+  const gapY = 48
+  const heightOf = id => measuredHeights.get(id) || estimateNodeHeight(byId.get(id))
+  const positions = Object.create(null)
   if (horizontal) {
     const colHeights = depths.map(d => {
       const list = groups.get(d)
-      return list.reduce((sum, id) => sum + estimateNodeHeight(byId.get(id)), 0) + Math.max(0, list.length - 1) * gapY
+      return list.reduce((sum, id) => sum + heightOf(id), 0) + Math.max(0, list.length - 1) * gapY
     })
     const maxHeight = Math.max(...colHeights, 0)
+    let x = 0
     depths.forEach((depth, colIdx) => {
       const list = groups.get(depth)
       let y = Math.round((maxHeight - colHeights[colIdx]) / 2)
-      const x = depth * (CODEMAP_NODE_WIDTH + gapX)
       for (const id of list) {
         positions[id] = { x, y }
-        y += estimateNodeHeight(byId.get(id)) + gapY
+        y += heightOf(id) + gapY
       }
+      x += Math.max(...list.map(id => codemapNodeWidth(byId.get(id)))) + gapX
     })
   } else {
     let y = 0
-    const maxWidth = Math.max(...depths.map(d => {
-      const n = groups.get(d).length
-      return n * CODEMAP_NODE_WIDTH + Math.max(0, n - 1) * 48
-    }), 0)
-    for (const depth of depths) {
+    const rowWidths = depths.map(depth => {
       const list = groups.get(depth)
-      const span = list.length * CODEMAP_NODE_WIDTH + Math.max(0, list.length - 1) * 48
+      return list.reduce((sum, id) => sum + codemapNodeWidth(byId.get(id)), 0) + (list.length - 1) * 48
+    })
+    const maxWidth = Math.max(...rowWidths)
+    for (const [index, depth] of depths.entries()) {
+      const list = groups.get(depth)
+      const span = rowWidths[index]
       let x = Math.round((maxWidth - span) / 2)
       let rowH = 0
       for (const id of list) {
         positions[id] = { x, y }
-        x += CODEMAP_NODE_WIDTH + 48
-        rowH = Math.max(rowH, estimateNodeHeight(byId.get(id)))
+        x += codemapNodeWidth(byId.get(id)) + 48
+        rowH = Math.max(rowH, heightOf(id))
       }
       y += rowH + 72
     }
@@ -573,13 +704,25 @@ export function codemapToMarkdown(doc) {
     const fn = `**${n.symbol || n.title}**` + (n.owner ? ` (${n.owner})` : '')
     const loc = n.file ? `\`${n.file}${n.line ? ':' + n.line : ''}\`` : '-'
     const ins = n.params?.map(p => `${p.name}=${p.value}`).join(', ') || '-'
-    const out = n.returns || '-'
-    return `| ${fn} | ${loc} | ${ins} | ${out} |`
+    const out = [n.returnName, n.returns].filter(Boolean).join(' = ') || '-'
+    const cells = [fn, loc, ins, out].map(cell => cell.replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>'))
+    return `| ${cells.join(' | ')} |`
   })
   return [
     '```mermaid\n' + lines.join('\n') + '\n```',
     '| 函数 | 位置 | 输入参数（含具体值） | 输出（含具体值） |\n| --- | --- | --- | --- |\n' + rows.join('\n'),
   ].join('\n\n')
+}
+
+const ioExampleInstruction = '详情栏需要同一次调用的输入和输出样例。params 填每个参数的 name 和 value；returns 填实际返回的样例值，返回具名变量时用 returnName 写变量名。根据源码中的调用点、配置或测试填写，明确区分推演样例与实测。对象或数组给出代表性元素和具体字段值，不能只写类型、数量或变量名。无法确定时标注“未确认”。'
+
+export function buildCodemapExamplesPrompt(doc, targetId) {
+  return [
+    `只补全节点 ${targetId} 的输入输出样例。请核对源码、调用点与返回语句。`,
+    ioExampleInstruction,
+    '输出 codemap-patch JSON 代码块，upsertNodes 只包含该节点的 id、params、returns 和可选 returnName。params 是 {name, value} 数组；可直接写入 JSON 对象、数组、数值、布尔值或 null。',
+    serializeCodemap(doc),
+  ].join('\n')
 }
 
 export function buildCodemapGeneratePrompt(topic, existingDoc) {
@@ -596,13 +739,12 @@ export function buildCodemapGeneratePrompt(topic, existingDoc) {
     '   - `owner`：所属类或模块名（如 `CordisLoader` / `cli/web`）',
     '   - `title`：极简一句职责说明（6–14 字）',
     '   - `file`、`line`：真实相对路径与行号',
-    '   - `params`：输入参数数组 `[{"name":"参数名","value":"一个真实的运行时具体样例值"}]`（**必须给出具体值**，例如 `"desktop"`、`["@deepseek-ai/dsh-base"]`、`{ port: 3080 }`，不要只写类型名！）',
-    '   - `returns`：返回值的**具体样例值**（如 `HostContext { sessions, agents }`）',
     '   - `body`：提炼后的**极简骨架代码**（3–10 行，数组 `[{"id":"l1","code":"..."}]`）。去掉日志、防御性判空与无关样板，**用 2 空格缩进真实保留 `if / else / for / while / try / await / return` 控制流与关键调用行**。',
+    ioExampleInstruction,
     '4. 边（`edges`）表示调用关系，**务必用 `sourceLine` 指定从调用方函数 `body` 的哪一行（如 `"l3"`）连出**，这样连线会直接从该行代码右侧指向下游函数！',
     '5. 在回复末尾**必须**输出标准 ```codemap JSON 代码块（仅合法 JSON，无注释）：',
     '```codemap',
-    '{"title":"简短标题","focus":"起点","direction":"LR","nodes":[{"id":"fnA","role":"entry","symbol":"runProfile()","owner":"cli/boot","title":"启动并装配宿主","file":"apps/cli/src/boot.ts","line":24,"params":[{"name":"profile","value":"\\"desktop\\""},{"name":"port","value":"3080"}],"returns":"Context { sessions, webserver }","body":[{"id":"l1","code":"const cfg = loadProfile(profile)"},{"id":"l2","code":"for (const layer of cfg.layers) {"},{"id":"l3","code":"  if (layer.disabled) continue"},{"id":"l4","code":"  mountPlugin(ctx, layer)"},{"id":"l5","code":"}"},{"id":"l6","code":"return ctx.start()"}]}],"edges":[{"id":"e1","source":"fnA","sourceLine":"l1","target":"fnB","kind":"call"},{"id":"e2","source":"fnA","sourceLine":"l4","target":"fnC","kind":"call"}]}',
+    '{"title":"简短标题","focus":"起点","direction":"LR","nodes":[{"id":"fnA","role":"entry","symbol":"runProfile()","owner":"cli/boot","title":"启动并装配宿主","file":"apps/cli/src/boot.ts","line":24,"body":[{"id":"l1","code":"const cfg = loadProfile(profile)"},{"id":"l2","code":"for (const layer of cfg.layers) {"},{"id":"l3","code":"  if (layer.disabled) continue"},{"id":"l4","code":"  mountPlugin(ctx, layer)"},{"id":"l5","code":"}"},{"id":"l6","code":"return ctx.start()"}]}],"edges":[{"id":"e1","source":"fnA","sourceLine":"l1","target":"fnB","kind":"call"},{"id":"e2","source":"fnA","sourceLine":"l4","target":"fnC","kind":"call"}]}',
     '```',
     ...(hasExisting ? ['', '当前已有调用图供参考：', '```json', serializeCodemap(existingDoc), '```'] : []),
   ].join('\n')
@@ -619,9 +761,10 @@ export function buildCodemapDrilldownPrompt(doc, nodeId, lineId = '', instructio
     ...(line ? [`- 钻取代码行 ID：\`${line.id}\`（\`${line.code.trim()}\`）`] : []),
     ...(instruction.trim() ? [`- 额外要求：${instruction.trim()}`] : []),
     '',
-    '请读取真实源码，补充被调用的 1–4 个关键函数节点（带 `symbol`、`owner`、`file`、`line`、带具体样例值的 `params`/`returns` 和提炼后的极简骨架代码 `body`），并用 `sourceLine` 连上边，仅输出 ```codemap-patch JSON 块：',
+    ioExampleInstruction,
+    '请读取真实源码，补充被调用的 1–4 个关键函数节点（带 `symbol`、`owner`、`file`、`line` 和提炼后的极简骨架代码 `body`），并用 `sourceLine` 连上边，仅输出 ```codemap-patch JSON 块：',
     '```codemap-patch',
-    '{"upsertNodes":[{"id":"...","role":"call","symbol":"...","owner":"...","title":"...","file":"...","line":1,"params":[{"name":"...","value":"..."}],"returns":"...","body":[{"id":"l1","code":"..."}]}],"upsertEdges":[{"id":"...","source":"' + target.id + '",' + (line ? `"sourceLine":"${line.id}",` : '') + '"target":"...","kind":"call"}]}',
+    '{"upsertNodes":[{"id":"...","role":"call","symbol":"...","owner":"...","title":"...","file":"...","line":1,"body":[{"id":"l1","code":"..."}]}],"upsertEdges":[{"id":"...","source":"' + target.id + '",' + (line ? `"sourceLine":"${line.id}",` : '') + '"target":"...","kind":"call"}]}',
     '```',
     '',
     '当前完整调用图：',
@@ -638,7 +781,8 @@ export function buildCodemapPatchPrompt(doc, nodeId, instruction) {
     ...(target ? [`- 聚焦函数：\`${target.id}\`（\`${target.symbol || target.title}\`）`] : []),
     `- 修改要求：${instruction.trim()}`,
     '',
-    '请核对真实源码，所有新增/修改的函数都要提供 `params` / `returns` 的**具体样例值**和极简骨架代码 `body`（用 `sourceLine` 绑定连线），仅输出 ```codemap-patch JSON 代码块：',
+    ioExampleInstruction,
+    '请核对真实源码，所有新增/修改的函数都要提供极简骨架代码 `body`（用 `sourceLine` 绑定连线），仅输出 ```codemap-patch JSON 代码块：',
     '```codemap-patch',
     '{"upsertNodes":[],"removeNodeIds":[],"upsertEdges":[],"removeEdgeIds":[]}',
     '```',
