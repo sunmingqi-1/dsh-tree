@@ -75,7 +75,7 @@ function AddCardMenu({ onAdd }: { onAdd: (kind: Material['kind']) => void }) {
       <Plus size={16} aria-hidden /><span>添加卡片</span>
     </button>
     <div ref={popup} id={id} popover="auto" className="st-edge-popup st-add-card-popup" role="group" aria-label="选择卡片类型">
-      {(['markdown', 'code'] as const).map((kind, index) => <button key={kind} type="button" autoFocus={index === 0}
+      {(['codemap', 'markdown', 'code'] as const).map((kind, index) => <button key={kind} type="button" autoFocus={index === 0}
         onClick={() => { popup.current?.hidePopover(); onAdd(kind) }}>
         <MaterialIcon kind={kind} />{materialLabel(kind)}卡片
       </button>)}

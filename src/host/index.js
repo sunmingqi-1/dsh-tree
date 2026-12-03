@@ -48,9 +48,9 @@ const materialRequest = z.object({
   id: z.string().uuid(),
   sessionId: z.string().min(1),
   parentId: id,
-  kind: z.enum(['markdown', 'code']),
+  kind: z.enum(['markdown', 'code', 'codemap']),
   question: z.string().trim().min(1).max(120),
-  content: z.string().max(64_000),
+  content: z.string().max(128_000),
   language: z.string().max(32).regex(/^[\w+#.\-]*$/).optional(),
   revision: z.number().int().nonnegative(),
   mark: z.enum(Object.keys(nodeMarks)).nullable().optional(),
@@ -175,11 +175,20 @@ class StudyTreeRemote extends TypertRemoteService {
     return saved
   }
 
+  async resolveTreeSession(sessionId) {
+    const live = this.ctx.sessions.get(sessionId)
+    if (live) return live
+    const found = await this.ctx.sessionController.resolveAgent(sessionId)
+    if ('error' in found) throw found.error
+    return found.agent.session
+  }
+
   async saveNote(input) {
     const next = z.object({ id, sessionId: z.string().min(1), revision: z.number().int().nonnegative(),
       content: z.string() }).parse(input)
     this.checkPromptAccess(next)
-    const session = this.ctx.sessions.get(next.sessionId)
+    const session = await this.resolveTreeSession(next.sessionId)
+    this.checkPromptAccess(next)
     if (!session?.isTree) throw new Error('学习树会话尚未就绪')
     const log = liveLog(session), turn = log.nodes.get(next.id)
     if (!turn || turn.kind || turn.endSeq == null || log.hiddenIds().has(next.id)) throw new Error('这张回答卡片暂时无法编辑笔记')
@@ -203,7 +212,8 @@ class StudyTreeRemote extends TypertRemoteService {
   async saveMaterial(input) {
     const next = materialRequest.parse(input)
     this.checkPromptAccess(next)
-    const session = this.ctx.sessions.get(next.sessionId)
+    const session = await this.resolveTreeSession(next.sessionId)
+    this.checkPromptAccess(next)
     if (!session?.isTree) throw new Error('学习树会话尚未就绪')
     const log = liveLog(session)
     const parent = log.nodes.get(next.parentId)

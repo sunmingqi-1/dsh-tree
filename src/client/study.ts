@@ -3,6 +3,7 @@ import { isQuoteBranch, nearestTurn, readTurn, type CanvasNode, type Material, t
 import { NativeDrafts } from './nativeDrafts'
 import { MaterialDrafts } from './materialDrafts'
 import { markdownCardTitle } from '../material.js'
+import { parseCodemap } from '../codemap.js'
 import { NativeTurns, NativeInteractions } from './nativeState'
 import { bindBranchInput, sendBranchPrompt } from './branchPrompt'
 import { exportNodes, loadExportAnswers, type ExportCard } from './exportContent'
@@ -33,8 +34,10 @@ export class Study {
     }
     return false
   }
-  materialDrafts = new MaterialDrafts(node => this.saveMaterial(node.kind === 'markdown'
-    ? { ...node, question: markdownCardTitle(node.content) } : node), error => {
+  materialDrafts = new MaterialDrafts(node => this.saveMaterial(
+    node.kind === 'markdown' ? { ...node, question: markdownCardTitle(node.content) }
+      : node.kind === 'codemap' ? { ...node, question: parseCodemap(node.content, node.question).title }
+        : node), error => {
     this.error = error.message
     this.emit()
   })
@@ -430,6 +433,7 @@ export class Study {
     // Rewriting the root starts another independent tree with empty history.
     const sessionId = parent?.sessionId || await this.ctx.sessions.create({ workspaceId: this.workspaceId })
     this.follow(sessionId)
+    let submitted: { id: string; requestId: string } | undefined
     await this.ctx.sessions.using(sessionId, { source: 'studyTree' }, async ref => {
       const binding = await ref.ready
       const id = crypto.randomUUID()
@@ -441,7 +445,9 @@ export class Study {
       await sendBranchPrompt(this, sessionId, binding.session, handle, {
         parentSeq: parent?.boundarySeq ?? parent?.endSeq ?? null, metadata: meta, material, onRequest: this.onSubmission(id),
       }, [{ type: 'text', text }])
+      submitted = { id, requestId: handle.requestId }
     })
+    return submitted
   }
   observe(turns: Turn[], path: Turn[]) {
     const wanted = new Set(turns.map((n) => n.id))

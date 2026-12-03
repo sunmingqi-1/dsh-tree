@@ -1,10 +1,11 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, Eye, Code2, Copy, FileText, WrapText, X } from 'lucide-react'
+import { Check, Eye, Code2, Copy, FileText, Workflow, WrapText, X } from 'lucide-react'
 import { FenceCodeBlock, MarkdownText, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives'
 import Markdown from 'react-markdown'
 import gfm from 'remark-gfm'
 import math from 'remark-math'
 import katex from 'rehype-katex'
+import { codemapToMarkdown, parseCodemap } from '../codemap.js'
 import { LanguagePicker } from './LanguagePicker'
 import { SourceEditor } from './SourceEditor'
 import type { Study } from './study'
@@ -30,11 +31,12 @@ export const MaterialBody = React.memo(function MaterialBody({ material }: { mat
   if (material.kind === 'code') return <div className="st-native-controls st-material-code">
     <FenceCodeBlock code={material.content} lang={material.language || undefined} labels={labels} streaming={false} diff={false} />
   </div>
+  if (material.kind === 'codemap') return <MarkdownBody text={codemapToMarkdown(parseCodemap(material.content, material.question))} />
   return <MarkdownBody text={material.content} />
 })
 
 export function MaterialIcon({ kind, size = 15 }: { kind: Material['kind']; size?: number }) {
-  return kind === 'code' ? <Code2 size={size} aria-hidden /> : <FileText size={size} aria-hidden />
+  return kind === 'code' ? <Code2 size={size} aria-hidden /> : kind === 'codemap' ? <Workflow size={size} aria-hidden /> : <FileText size={size} aria-hidden />
 }
 
 export function MaterialCard({ material, study, nodeActions, autoFocus }: {

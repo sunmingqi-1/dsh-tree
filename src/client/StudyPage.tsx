@@ -26,6 +26,7 @@ import {
   CircleDot,
   Code2,
   FileText,
+  Workflow,
   AlertCircle,
   X,
 } from 'lucide-react'
@@ -64,6 +65,8 @@ import { bindRightPan } from './rightPan'
 import { NativeTurnSeat } from './NativeTurn'
 import { useNodePending, NativeInteractionSeat, RunningStatus } from './NativeInteraction'
 import { COMPACT_CARD_SIZE, DEFAULT_CARD_SIZE, MIN_CARD_SIZE } from './cardSize'
+import { CodemapView } from './CodemapView'
+import { emptyCodemap, parseCodemap, serializeCodemap } from '../codemap.js'
 
 const MAP_LAYOUT_VERSION = 4
 
@@ -177,6 +180,15 @@ function CardNoteView({ study, node, editing }) {
 }
 
 function compactSnippet(node: CanvasNode, title: string) {
+  if (node.kind === 'codemap') {
+    const cm = parseCodemap(node.content, title)
+    const entry = cm.nodes[0]?.symbol || cm.nodes[0]?.title || cm.focus || '点击进入调用图画布'
+    return {
+      kind: 'code' as const,
+      lang: cm.nodes.length ? `${cm.nodes.length} 节点 · ${cm.edges.length} 边` : '空白',
+      text: entry,
+    }
+  }
   if (node.kind === 'code') {
     const first = node.content.split(/\r?\n/).map(line => line.trim()).find(Boolean)
     return { kind: 'code' as const, lang: node.language || 'code', text: first || '空白代码片段' }
@@ -255,8 +267,8 @@ function Card({ data, resizing: nodeResizing }) {
   const isGenerating = !n.kind && (n.status === 'sending' || n.status === 'preparing')
   const isFailed = !n.kind && n.status === 'failed'
   const snippet = !expanded && !n.anchor ? compactSnippet(n, title) : null
-  const TypeIcon = n.kind === 'code' ? Code2 : n.kind === 'markdown' ? FileText : !n.parentId ? CircleDot : GitBranch
-  const typeLabel = n.kind === 'code' ? '代码' : n.kind === 'markdown' ? 'Markdown'
+  const TypeIcon = n.kind === 'code' ? Code2 : n.kind === 'codemap' ? Workflow : n.kind === 'markdown' ? FileText : !n.parentId ? CircleDot : GitBranch
+  const typeLabel = n.kind === 'code' ? '代码' : n.kind === 'codemap' ? '调用图' : n.kind === 'markdown' ? 'Markdown'
     : !n.parentId ? '起点' : isQuoteBranch(n) ? '引用' : '追问'
 
   return (
@@ -280,19 +292,36 @@ function Card({ data, resizing: nodeResizing }) {
         ui.pick(n)
       }}
       onDoubleClick={(event) => {
-        if (expanded) return
         if (event.target.closest('button, a, input, textarea')) return
+        if (n.kind === 'codemap') {
+          event.stopPropagation()
+          ui.pick(n)
+          ui.openCodemap(n.id)
+          return
+        }
+        if (expanded) return
         event.stopPropagation()
         ui.pick(n)
         ui.setCardExpanded(n.id, true)
       }}
     >
       {active && ui.showCardTools && <div className="st-card-tools nodrag nopan" role="toolbar" aria-label="卡片操作" onClick={event => event.stopPropagation()}>
-        <button type="button" onClick={() => ui.setCardExpanded(n.id, !expanded)}
-          title={expanded ? '收起为概览卡' : '展开阅读全文'}>
-          {expanded ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
-          {expanded ? '收起' : '展开'}
-        </button>
+        {n.kind === 'codemap' ? (
+          <button type="button" onClick={() => ui.openCodemap(n.id)} title="进入调用图画布">
+            <Workflow size={14} aria-hidden />打开调用图
+          </button>
+        ) : (
+          <button type="button" onClick={() => ui.setCardExpanded(n.id, !expanded)}
+            title={expanded ? '收起为概览卡' : '展开阅读全文'}>
+            {expanded ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
+            {expanded ? '收起' : '展开'}
+          </button>
+        )}
+        {!n.kind && n.logged && n.endSeq != null && (
+          <button type="button" onClick={() => ui.createCodemap(n)} title="为此问答创建代码调用图">
+            <Workflow size={14} aria-hidden />调用图
+          </button>
+        )}
         <NodeMarkPicker mark={n.mark} onChange={value => ui.setMark(n, value)} />
         <DeleteCardButton node={n} />
         {expanded && noteMode && <button type="button" onClick={() => setEditingNote(!editingNote)}>
@@ -323,15 +352,16 @@ function Card({ data, resizing: nodeResizing }) {
               <button
                 type="button"
                 className="st-compact-expand nodrag nopan"
-                aria-label="展开卡片"
-                title="展开卡片 (双击)"
+                aria-label={n.kind === 'codemap' ? '打开调用图' : '展开卡片'}
+                title={n.kind === 'codemap' ? '进入调用图画布 (双击)' : '展开卡片 (双击)'}
                 onClick={(e) => {
                   e.stopPropagation()
                   ui.pick(n)
-                  ui.setCardExpanded(n.id, true)
+                  if (n.kind === 'codemap') ui.openCodemap(n.id)
+                  else ui.setCardExpanded(n.id, true)
                 }}
               >
-                <Maximize2 size={12} aria-hidden />
+                {n.kind === 'codemap' ? <Workflow size={12} aria-hidden /> : <Maximize2 size={12} aria-hidden />}
               </button>
             </span>
           </div>
@@ -610,6 +640,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     finally { deletionPending.current = false }
   }
   const [newMaterialId, setNewMaterialId] = useState<string | null>(null)
+  const [openCodemapId, setOpenCodemapId] = useState<string | null>(null)
   const [materialHistory, setMaterialHistory] = useState<{ material: Material; versionAnchor?: Anchor; note?: boolean } | null>(null)
   const lock = useRef(false),
     flow = useRef(null),
@@ -692,7 +723,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const isCardExpanded = (id: string) =>
     id in prefs.expandedCards ? !!prefs.expandedCards[id] : prefs.viewMode === 'cards'
   for (const turn of turns) {
-    sizes.current[turn.id] = isCardExpanded(turn.id)
+    sizes.current[turn.id] = turn.kind !== 'codemap' && isCardExpanded(turn.id)
       ? (prefs.dimensions[turn.id] ?? DEFAULT_CARD_SIZE)
       : COMPACT_CARD_SIZE
   }
@@ -785,7 +816,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     }
     const nextSizes: Sizes = {}
     for (const turn of turns) {
-      nextSizes[turn.id] = mode === 'cards' ? (prefs.dimensions[turn.id] ?? DEFAULT_CARD_SIZE) : COMPACT_CARD_SIZE
+      nextSizes[turn.id] = turn.kind !== 'codemap' && mode === 'cards' ? (prefs.dimensions[turn.id] ?? DEFAULT_CARD_SIZE) : COMPACT_CARD_SIZE
     }
     Object.assign(sizes.current, nextSizes)
     const placed = arrange(visibleTurns, nextSizes)
@@ -911,14 +942,23 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
     if (!parent.sessionId || !nearestTurn(study.nodes, parent)?.logged) return
     setSelection(null)
     try {
+      const codemapTitle = (study.titleFor(parent) || parent.question || '代码调用图').slice(0, 64)
       const saved = await study.saveMaterial({
         id: crypto.randomUUID(), sessionId: parent.sessionId, treeId: parent.treeId,
-        parentId: parent.id, kind, question: kind === 'code' ? '代码片段' : markdownCardTitle(anchor?.text || ''),
-        anchor, content: anchor?.text ?? '', language, revision: 0, created: Date.now(),
+        parentId: parent.id, kind,
+        question: kind === 'code' ? '代码片段' : kind === 'codemap' ? codemapTitle : markdownCardTitle(anchor?.text || ''),
+        anchor,
+        content: kind === 'codemap' ? serializeCodemap(emptyCodemap(codemapTitle, anchor?.text || parent.question)) : (anchor?.text ?? ''),
+        language, revision: 0, created: Date.now(),
       })
-      setNewMaterialId(saved.id)
-      setCardExpanded(saved.id, true)
-      study.open(saved.id)
+      if (kind === 'codemap') {
+        study.open(saved.id)
+        setOpenCodemapId(saved.id)
+      } else {
+        setNewMaterialId(saved.id)
+        setCardExpanded(saved.id, true)
+        study.open(saved.id)
+      }
     } catch (error) { setError(error.message) }
   }
   async function back(n: CanvasNode) {
@@ -1058,7 +1098,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
   const nodes = React.useMemo(
     () =>
       visibleTurns.map((n) => {
-        const expanded = n.id in prefs.expandedCards ? !!prefs.expandedCards[n.id] : prefs.viewMode === 'cards'
+        const expanded = n.kind === 'codemap' ? false : (n.id in prefs.expandedCards ? !!prefs.expandedCards[n.id] : prefs.viewMode === 'cards')
         return {
           id: n.id,
           type: 'turn',
@@ -1102,6 +1142,8 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         }),
     [visibleTurns, pathIds, prefs.edgeStyle],
   )
+  const activeCodemap = openCodemapId ? byId.get(openCodemapId) : null
+  const showingCodemap = activeCodemap?.kind === 'codemap' ? activeCodemap : null
   return (
     <UI.Provider
       value={{
@@ -1115,6 +1157,8 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         busy,
         measure,
         setCardExpanded,
+        openCodemap: (id: string) => setOpenCodemapId(id),
+        createCodemap: (parent: CanvasNode) => void openMaterial('codemap', parent),
         submit,
         pick,
         focus,
@@ -1165,6 +1209,14 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
         }}
       >
         <main>
+          {showingCodemap ? (
+            <CodemapView
+              study={study}
+              material={showingCodemap}
+              treeTitle={study.titleFor(treeRoot) || '学习树'}
+              onBack={() => setOpenCodemapId(null)}
+            />
+          ) : <>
           <header className="st-bar">
             <button title="新建学习主题" aria-label="新建学习主题" onClick={() => study.open(null)}>
               <Plus size={17} />
@@ -1321,6 +1373,7 @@ export function StudyPage({ study, nativeFrame, nativeSessionKey }) {
               }}
             />
           )}
+          </>}
         </main>
         {prefs.reader && treeId && (
           <>

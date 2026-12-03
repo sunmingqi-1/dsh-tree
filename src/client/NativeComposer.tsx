@@ -107,7 +107,7 @@ function NativeComposerPortal({ study, seat, request, SessionProvider, renderSlo
   return createPortal(reference ? <SessionProvider session={reference}>
     {renderSlot(controlSeat(composerBar), { variant: 'composer', occurrence: 'embedded',
       placeholder: request.kind === 'quote' ? '围绕选中文字继续提问…'
-        : request.parent.kind === 'code' ? '结合这段代码提问…' : request.parent.kind === 'markdown' ? '结合这篇笔记提问…' : '继续提问…',
+        : request.parent.kind === 'code' ? '结合这段代码提问…' : request.parent.kind === 'codemap' ? '结合这张调用图提问…' : request.parent.kind === 'markdown' ? '结合这篇笔记提问…' : '继续提问…',
       studySimplified: request.kind === 'quote', studyAnchor: request.anchor })}
   </SessionProvider> : <div className="st-native-preparing" role={error ? 'alert' : 'status'}>{error || '正在准备输入框…'}</div>, host)
 }

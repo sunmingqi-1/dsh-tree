@@ -24,7 +24,7 @@ interface CardNode {
   revision: number
 }
 export interface Material extends CardNode {
-  kind: 'markdown' | 'code'
+  kind: 'markdown' | 'code' | 'codemap'
   parentId: string
   sessionId: string
   content: string
