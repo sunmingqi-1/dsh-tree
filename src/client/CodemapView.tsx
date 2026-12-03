@@ -779,31 +779,31 @@ export function CodemapView({
         pathOptions: { stepPosition: validLine ? 0.25 + 0.5 * (lineIdx + 1) / (sourceLines.length + 1) : 0.5 },
         markerEnd: {
           type: MarkerType.ArrowClosed,
-          width: 12,
-          height: 12,
+          width: 11,
+          height: 11,
           color: active ? 'var(--st-edge-active)' : 'var(--st-edge)',
         },
         style: {
           stroke: active ? 'var(--st-edge-active)' : 'var(--st-edge)',
-          strokeWidth: isHovered ? 2.1 : active ? 1.75 : 1.3,
+          strokeWidth: isHovered ? 2.15 : active ? 1.8 : 1.2,
           strokeDasharray: dashed ? '5 4' : undefined,
-          opacity: dimmed ? 0.24 : 1,
-          transition: 'opacity 140ms ease, stroke-width 140ms ease',
+          opacity: dimmed ? 0.22 : active ? 1 : 0.78,
+          transition: 'opacity 150ms ease, stroke-width 150ms ease',
         },
         labelStyle: {
           fill: active ? 'var(--st-path)' : 'var(--st-muted)',
-          fontSize: 10,
-          fontWeight: active ? 620 : 520,
+          fontSize: 9.5,
+          fontWeight: active ? 640 : 500,
           fontFamily: "var(--cm-mono, 'Cascadia Code', Consolas, monospace)",
         },
         labelBgStyle: {
-          fill: 'var(--st-bg)',
-          fillOpacity: 0.96,
-          stroke: active ? 'var(--st-path)' : 'var(--st-line)',
+          fill: active ? 'color-mix(in srgb, var(--st-path) 14%, var(--st-bg))' : 'var(--st-bg)',
+          fillOpacity: 0.94,
+          stroke: active ? 'color-mix(in srgb, var(--st-path) 55%, transparent)' : 'color-mix(in srgb, var(--st-ink) 12%, transparent)',
           strokeWidth: 0.75,
         },
         labelBgPadding: [5, 2] as [number, number],
-        labelBgBorderRadius: 99,
+        labelBgBorderRadius: 6,
       }
     })
   }, [visible, visibleNodeMap, selectedNodeId, selectedEdgeId, chain, hoverFocus.edgeIds])
