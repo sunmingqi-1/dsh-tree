@@ -16,6 +16,10 @@
   <a href="README.zh.md">简体中文</a> · English · <a href="#install">📦 Install</a>
 </p>
 
+## 🎬 Demo
+
+https://github.com/user-attachments/assets/940016ad-c6c4-4983-ae81-05cab81aad2e
+
 ## 🌿 Knowledge Map
 
 The first answer about a new topic often introduces unfamiliar ideas. Select a passage, open a branch from it, and return to the original answer when you are ready to continue. Branches can fork again, and each detour keeps a link to its source.
